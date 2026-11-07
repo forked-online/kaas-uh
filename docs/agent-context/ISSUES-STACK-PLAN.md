@@ -34,6 +34,10 @@ Each PR targets the one above it. Merge from the top of this table down, and ret
 
 PR 1 isn't an issue, but every issue adds stored data. `rowsToState` in `src/store/persist.ts` lists its collections by hand, `BackupData` in `src/domain/backup.ts` lists them again, and backups reject anything except `v: 1`. A new collection silently misses backups unless this is fixed first.
 
+## Skipped for now
+
+The user asked on 2026-11-07 to skip PR 10 (`feature/salary-day-plan`, #8) and PR 11 (`feature/receipts-warranties`, #9) for now. Both issues stay open. The stack ends at PR 9, `feature/subscription-watch`, and the APK is built from there.
+
 ## Reduced scope
 
 Prerequisites from `V2-PLAN.md` that won't exist yet:
