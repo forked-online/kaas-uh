@@ -2,6 +2,7 @@ import { diffDays, formatDate, localDate } from '../domain/dates'
 import { categoryOf, debtLeft, subscriptionStatus } from '../domain/ledger'
 import { formatInr } from '../domain/money'
 import type { AppState, Debt, Direction, Subscription, Txn } from '../domain/types'
+import { SmsInbox } from '../native/smsInbox'
 import { useStore, type Screen } from '../store/AppStore'
 
 const ICONS: Record<string, string> = {
@@ -126,6 +127,20 @@ export function SubRow({ sub }: { sub: Subscription }) {
       <span className="m"><div className="t">{sub.name}</div><div className="s">{sub.cycle}</div></span>
       <span style={{ textAlign: 'right' }}><div className="a">{formatInr(sub.amount)}</div><span className={`pill ${tone}`}>{label}</span></span>
     </button>
+  )
+}
+
+export function BlockedSmsCard({ retry }: { retry: string }) {
+  return (
+    <div className="card" role="alert">
+      <b>Android blocked SMS access</b>
+      <ol className="steps">
+        <li>Open App settings below.</li>
+        <li>Tap the ⋮ menu and choose Allow restricted settings. Wording varies by phone.</li>
+        <li>Come back and {retry}.</li>
+      </ol>
+      <button className="btn alt" onClick={() => void SmsInbox.openAppSettings()}>Open App settings</button>
+    </div>
   )
 }
 

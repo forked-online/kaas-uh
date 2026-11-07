@@ -1,12 +1,14 @@
 import { AppStoreProvider, useStore, type Screen } from './store/AppStore'
 import { ExportScreen, ImportScreen, SettingsScreen } from './ui/dataScreens'
 import { ActivityScreen, AddScreen, BulkScreen, HomeScreen, OnboardScreen, ReviewScreen, TxnScreen } from './ui/moneyScreens'
+import { SmsSetupScreen, SmsStoredScreen, TriageScreen } from './ui/smsScreens'
 import { AddDebtScreen, AddSubScreen, DebtScreen, DebtsScreen, InsightsScreen, SubScreen, SubsScreen } from './ui/trackScreens'
 
 const SCREENS: Record<Screen, () => React.JSX.Element | null> = {
   onboard: OnboardScreen, home: HomeScreen, review: ReviewScreen, bulk: BulkScreen, activity: ActivityScreen, add: AddScreen, txn: TxnScreen,
   subs: SubsScreen, sub: SubScreen, addSub: AddSubScreen, debts: DebtsScreen, debt: DebtScreen, addDebt: AddDebtScreen,
   insights: InsightsScreen, settings: SettingsScreen, export: ExportScreen, import: ImportScreen,
+  smsSetup: SmsSetupScreen, triage: TriageScreen, smsStored: SmsStoredScreen,
 }
 
 function Current() {

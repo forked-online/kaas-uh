@@ -1,10 +1,13 @@
 import { registerPlugin, type PermissionState } from '@capacitor/core'
-import type { InboxMessage } from '../domain/types'
+import type { InboxMessage, SenderCount } from '../domain/types'
 
-interface SmsInboxPlugin {
+/** Native code filters by sender, so text from anyone else never reaches JavaScript. There is no way to read without a sender list. */
+export interface SmsInboxPlugin {
   checkPermissions(): Promise<{ sms: PermissionState }>
   requestPermissions(): Promise<{ sms: PermissionState }>
-  read(options: { sinceMs: number; limit: number }): Promise<{ messages: InboxMessage[] }>
+  /** Names and counts only. It never reads message text. */
+  listSenders(options: { sinceMs: number }): Promise<{ senders: SenderCount[]; truncated: boolean }>
+  read(options: { sinceMs: number; limit: number; senders: string[] }): Promise<{ messages: InboxMessage[] }>
   openAppSettings(): Promise<void>
 }
 

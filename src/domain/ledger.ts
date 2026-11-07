@@ -1,5 +1,6 @@
 import { addCycle, dayOf, diffDays, localDate, monthOf } from './dates'
 import { parseSms, prettyPayee } from './parser'
+import { isPersonalNumber } from './senders'
 import type {
   AppState, Category, Cycle, Debt, Decision, Direction, InboxMessage, Message, Subscription, Suggestion, Txn,
 } from './types'
@@ -25,12 +26,14 @@ export const emptyState = (): AppState => ({
   txns: [], subs: [], debts: [], messages: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   rules: {},
-  settings: { lastScanMs: 0, lastScanSkipped: 0, lastBackupDate: null, onboarded: false, smsEnabled: false },
+  settings: {
+    lastScanMs: 0, lastScanSkipped: 0, lastBackupDate: null, onboarded: false, smsEnabled: false,
+    smsStartMs: null, smsPaused: false, approvedSenders: [], declinedSenders: [], pendingSenders: [], forgottenSmsIds: [], scanLog: [],
+  },
 })
 
 const newId = () => crypto.randomUUID()
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
-const isPersonalNumber = (address: string) => /^\+?\d{10,}$/.test(address.replace(/[\s-]/g, ''))
 const must = <T>(value: T | undefined, what: string): T => {
   if (value === undefined) throw new Error(`${what} no longer exists`)
   return value
@@ -51,8 +54,9 @@ export function ingestInbox(s: AppState, inbox: InboxMessage[], now: number) {
   const messages = [...s.messages]
   let added = 0
   let skipped = 0
+  const forgotten = new Set(s.settings.forgottenSmsIds)
   for (const item of [...inbox].sort((a, b) => a.date - b.date)) {
-    if (messages.some((m) => m.nativeId === item.id)) continue
+    if (forgotten.has(item.id) || messages.some((m) => m.nativeId === item.id)) continue
     const parsed = isPersonalNumber(item.address) ? null : parseSms(item.body)
     if (!parsed || parsed.kind === 'skipped') {
       skipped++

@@ -1,22 +1,23 @@
 import { App as NativeApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ingestInbox, nextScanSince, pendingMessages, scanSince } from '../domain/ledger'
-import type { AppState, InboxMessage } from '../domain/types'
+import { shouldOpenReview, smsStatus } from '../domain/intake'
+import { pendingMessages } from '../domain/ledger'
+import type { AppState } from '../domain/types'
 import { clearOldExports } from '../native/files'
 import { onReminderOpened, syncReminders } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { localDb } from './localDb'
 import { loadState, Writer, type Db } from './persist'
 import { latestOnly } from './singleFlight'
+import { scanInbox } from './smsScan'
 import { openSqliteDb } from './sqliteDb'
 
-const SCAN_PAGE = 2000
 const FOREGROUND_SCAN_MS = 30_000
 
 export type Screen =
   | 'onboard' | 'home' | 'review' | 'bulk' | 'activity' | 'add' | 'txn' | 'subs' | 'sub' | 'addSub'
-  | 'debts' | 'debt' | 'addDebt' | 'insights' | 'settings' | 'export' | 'import'
+  | 'debts' | 'debt' | 'addDebt' | 'insights' | 'settings' | 'export' | 'import' | 'smsSetup' | 'triage' | 'smsStored'
 export interface Route { screen: Screen; id?: string }
 
 interface Store {
@@ -78,24 +79,7 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
     }
   }, [commit, toast])
 
-  const scan = useMemo(() => latestOnly(async () => {
-    const current = stateRef.current
-    if (!current?.settings.smsEnabled) return
-    if ((await SmsInbox.checkPermissions()).sms !== 'granted') return
-    const now = Date.now()
-    const messages: InboxMessage[] = []
-    // Oldest first in pages, so a very full inbox can't lose its older messages.
-    let since = scanSince(current, now)
-    for (;;) {
-      const page = (await SmsInbox.read({ sinceMs: since, limit: SCAN_PAGE })).messages
-      messages.push(...page)
-      const last = page.at(-1)
-      if (page.length < SCAN_PAGE || !last) break
-      since = nextScanSince(since, last.date)
-    }
-    const latest = stateRef.current
-    if (latest) commit(ingestInbox(latest, messages, now).state)
-  }), [commit])
+  const scan = useMemo(() => latestOnly(() => scanInbox(SmsInbox, () => stateRef.current, commit, Date.now())), [commit])
 
   const go = useCallback<Store['go']>((screen, id) => setStack((s) => [...s, { screen, id }]), [])
   const tab = useCallback<Store['tab']>((screen) => setStack([{ screen }]), [])
@@ -104,7 +88,8 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
   const openReviewIfNeeded = useCallback(() => {
     const current = stateRef.current
     const top = stackRef.current.at(-1)?.screen
-    if (current && pendingMessages(current).length > 0 && (top === 'home' || top === undefined)) setStack([{ screen: 'home' }, { screen: 'review' }])
+    // A long queue waits on Home, which offers triage. It must never open by itself and trap the user.
+    if (current && shouldOpenReview(pendingMessages(current).length) && (top === 'home' || top === undefined)) setStack([{ screen: 'home' }, { screen: 'review' }])
   }, [])
   const scanAndAsk = useCallback(() => {
     scan().then(openReviewIfNeeded).catch((cause: unknown) => toast('Could not read messages: ' + messageOf(cause)))
@@ -121,6 +106,8 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
       setState(loaded)
       void clearOldExports().catch((cause: unknown) => toast('Could not clear old exports: ' + messageOf(cause)))
       if (!loaded.settings.onboarded) setStack([{ screen: 'onboard' }])
+      // Includes a V1 install that had SMS on. Its data stays reachable by going back to Home.
+      else if (smsStatus(loaded) === 'setup') setStack([{ screen: 'home' }, { screen: 'smsSetup' }])
       else scanAndAsk()
       void syncReminders(loaded, Date.now()).catch((cause: unknown) => toast('Could not update reminders: ' + messageOf(cause)))
     }

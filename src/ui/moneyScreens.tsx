@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { addCycle, formatDate, formatMonth, localDate, monthOf } from '../domain/dates'
+import { LONG_QUEUE, smsStatus } from '../domain/intake'
 import {
   addManualTxn, categoryOf, debtLeft, deleteTxn, ignoreMessage, logBatch, logMessage, monthTotals, openDebts, pendingMessages, suggestDecision, updateTxn,
 } from '../domain/ledger'
@@ -10,14 +11,14 @@ import type { Decision, Direction, Message } from '../domain/types'
 import { askNotificationPermission } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { useStore } from '../store/AppStore'
-import { CategoryGrid, DebtRow, Fab, Header, Icon, Segment, stateTxnsByDate, SubRow, Tabs, TxnRow } from './parts'
+import { BlockedSmsCard, CategoryGrid, DebtRow, Fab, Header, Icon, Segment, stateTxnsByDate, SubRow, Tabs, TxnRow } from './parts'
 
 const SMALL_PAYMENT = 10000
 const DOUBLE_TAP_MS = 350
 const messageTime = (m: Message) => `${formatDate(localDate(new Date(m.receivedAt)))} at ${new Date(m.receivedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 
 export function OnboardScreen() {
-  const { update, tab, scan, toast } = useStore()
+  const { update, tab, go, toast } = useStore()
   const [blocked, setBlocked] = useState(false)
   const finish = (smsEnabled: boolean) => {
     update((s) => ({ ...s, settings: { ...s.settings, onboarded: true, smsEnabled } }))
@@ -31,7 +32,7 @@ export function OnboardScreen() {
       }
       await askNotificationPermission()
       finish(true)
-      setTimeout(() => void scan().catch((cause: unknown) => toast('Could not read messages: ' + String(cause))), 0)
+      go('smsSetup')
     } catch (cause) {
       toast(String(cause))
     }
@@ -39,21 +40,11 @@ export function OnboardScreen() {
   return (
     <div className="scroll">
       <Header title="Catch every payment" backButton={false} />
-      <p className="sub" style={{ fontSize: 15 }}>Kaasu reads bank and UPI messages, so a small payment never slips past you.</p>
+      <p className="sub" style={{ fontSize: 15 }}>Kaasu reads bank and UPI messages, so a small payment never slips past you. Nothing is read until you choose a start point and the senders.</p>
       <div className="sms"><small>Example</small>Rs.50.00 debited from a/c XX4821 to raju.teastall@okaxis</div>
       <div className="hint" style={{ marginBottom: 16 }}><b>Then it asks:</b> ₹50 to Raju Teastall. What was this for?</div>
       <div className="card"><b>Stays on this phone</b><p className="sub" style={{ margin: '6px 0 0' }}>No account, no cloud and no internet permission. OTPs and personal messages are never saved.</p></div>
-      {blocked && (
-        <div className="card" role="alert">
-          <b>Android blocked SMS access</b>
-          <ol className="steps">
-            <li>Open App settings below.</li>
-            <li>Tap the ⋮ menu and choose Allow restricted settings. Wording varies by phone.</li>
-            <li>Come back and tap Allow SMS access again.</li>
-          </ol>
-          <button className="btn alt" onClick={() => void SmsInbox.openAppSettings()}>Open App settings</button>
-        </div>
-      )}
+      {blocked && <BlockedSmsCard retry="tap Allow SMS access again" />}
       <button className="btn" onClick={() => void allow()}>Allow SMS access</button>
       <button className="btn alt" style={{ marginTop: 8 }} onClick={() => { void askNotificationPermission(); finish(false) }}>Log by hand instead</button>
     </div>
@@ -73,6 +64,8 @@ export function HomeScreen() {
   const due = openDebts(state).filter((d) => d.nextAsk <= today)
   const soon = state.subs.filter((x) => x.active && x.next <= addDays(today, 10)).sort((a, b) => a.next.localeCompare(b.next)).slice(0, 3)
   const recent = stateTxnsByDate(state).slice(0, 4)
+  const status = smsStatus(state)
+  const newSenders = status === 'on' ? state.settings.pendingSenders.length : 0
   return (
     <>
       <div className="scroll navpad">
@@ -87,11 +80,20 @@ export function HomeScreen() {
           </div>
           <div className="legend"><div><b>{formatInr(income)}</b>Income</div><div><b>{formatInr(spent)}</b>Spent</div><div><b>{formatInr(unlogged)}</b>Unlogged</div></div>
         </div>
-        {!state.settings.smsEnabled && (
+        {status === 'off' && (
           <button className="alert off" onClick={() => go('settings')}><span className="m"><b>SMS tracking is off</b><span>Forgotten payments will be missed</span></span><Icon name="next" /></button>
         )}
+        {status === 'setup' && (
+          <button className="alert off" onClick={() => go('smsSetup')}><span className="m"><b>Choose what Kaasu reads</b><span>Nothing is being read until you do. Your data is all here.</span></span><Icon name="next" /></button>
+        )}
+        {status === 'paused' && (
+          <button className="alert off" onClick={() => go('settings')}><span className="m"><b>SMS reading is paused</b><span>Payments are not being caught</span></span><Icon name="next" /></button>
+        )}
+        {newSenders > 0 && (
+          <button className="alert off" onClick={() => go('smsSetup')}><span className="m"><b>{newSenders} new sender{newSenders > 1 ? 's' : ''}</b><span>Not read unless you say so</span></span><Icon name="next" /></button>
+        )}
         {pending.length > 0 && (
-          <button className="alert" onClick={() => go('review')}>
+          <button className="alert" onClick={() => go(pending.length > LONG_QUEUE ? 'triage' : 'review')}>
             <span className="m"><b>{pending.length} payment{pending.length > 1 ? 's' : ''} to explain</b><span>{[out ? `${formatInr(out)} went out` : '', cameIn ? `${formatInr(cameIn)} came in` : ''].filter(Boolean).join(', ')}</span></span>
             <Icon name="next" />
           </button>
@@ -226,9 +228,13 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   )
 }
 
+/** The bulk screen's route id for every outgoing payment, rather than only the small ones. */
+export const ALL_PAYMENTS = 'all'
+
 export function BulkScreen() {
-  const { state, update, back, tab } = useStore()
-  const candidates = pendingMessages(state).filter((m) => m.type === 'out' && m.amount <= SMALL_PAYMENT)
+  const { state, route, update, back, tab } = useStore()
+  const everything = route.id === ALL_PAYMENTS
+  const candidates = pendingMessages(state).filter((m) => m.type === 'out' && (everything || m.amount <= SMALL_PAYMENT))
   const [off, setOff] = useState<Set<string>>(new Set())
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -249,7 +255,7 @@ export function BulkScreen() {
   return (
     <>
       <div className="scroll">
-        <Header title="Small payments" />
+        <Header title={everything ? 'All money out' : 'Small payments'} />
         <p className="sub">Give them one category. Untick anything that was different.</p>
         <div className="panel">
           {candidates.map((m) => (

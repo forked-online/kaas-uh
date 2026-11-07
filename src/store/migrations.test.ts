@@ -30,7 +30,9 @@ const v1State = () => ({
   ...emptyState(),
   txns: [V1_TXN], subs: [V1_SUB], debts: [V1_DEBT], messages: [V1_MESSAGE],
   categories: [...emptyState().categories, V1_CATEGORY],
-  rules: V1_RULES, settings: V1_SETTINGS,
+  rules: V1_RULES,
+  // Saved settings merge over today's defaults. V1_SETTINGS itself stays frozen.
+  settings: { ...emptyState().settings, ...V1_SETTINGS },
 })
 const v1Payload = () => ({ txns: [V1_TXN], subs: [V1_SUB], debts: [V1_DEBT], messages: [V1_MESSAGE], categories: [V1_CATEGORY], rules: V1_RULES })
 
