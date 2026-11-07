@@ -39,6 +39,7 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 
 ## Ledger
 
+- 2026-11-07: PR 5 payee pages work in progress: schema 4 aliases, history and rule shortcut implemented with invented tests; typecheck and 461 tests passed. Entry detail to payee page was exercised in the browser, but merge/unmerge and rule UI, phone, SQLite migration and Sonnet review remain unverified. The page only opens via entry detail, cannot merge two existing alias groups, and lifetime sums need safe-integer overflow handling; issue #4 remains open.
 - 2026-11-07: First prototype built and published. Core flows driven in a browser with no page errors.
 - 2026-11-07: Full app built. Sonnet subagents reviewed Epic 2, Epics 3-5, and Epic 6 with the fixes. `scripts/e2e-device.mjs` drives the APK on an emulator.
 - 2026-11-07: V1 merged to local `main`. V2 epics and prototypes drafted, with Events and Friends added at the user's request.

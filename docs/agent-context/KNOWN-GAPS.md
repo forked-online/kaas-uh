@@ -2,6 +2,8 @@
 
 ## Not verified
 
+- **Payee pages WIP (#4).** `src/ui/payeeScreen.tsx` has not had its merge, reversal or rule controls exercised in a browser, nor has schema 4 migration been tested on real SQLite or a phone. Sonnet review is pending. Back up before phone testing.
+- **Payee pages incomplete (#4).** Access currently requires opening entry detail before tapping the payee; merging two pre-existing alias groups is unavailable; aggregate sums in `src/domain/payees.ts` do not check safe-integer overflow, and merge does not enforce the backup validator's 500-character name limit. Do not release this feature until these are resolved and verified.
 - **Cash wallet phone.** The coordinator reports Sonnet exercised the cash browser flow; this worker did not independently witness it. Schema 3 migration on real SQLite and the Android UI remain unverified; make a fresh backup before phone testing.
 - **ATM formats.** Cash withdrawal recognition uses invented examples only; masked real ATM formats have not been supplied or verified. Withdrawal suggestions are heuristic and require confirmation.
 - **Real phone.** Agent testing used an Android 15 `google_apis` emulator. The user has run a partial test on their phone and reported no breakage so far. OEM battery savers and the other points below remain unconfirmed.

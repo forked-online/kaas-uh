@@ -104,6 +104,7 @@ export interface ScanLogEntry {
 }
 
 export interface AppState {
+  payeeAliases: PayeeAlias[]
   txns: Txn[]
   subs: Subscription[]
   debts: Debt[]
@@ -111,6 +112,12 @@ export interface AppState {
   categories: Category[]
   rules: Record<string, string>
   settings: Settings
+}
+
+export interface PayeeAlias {
+  id: string
+  name: string
+  alias: string
 }
 
 export interface InboxMessage {

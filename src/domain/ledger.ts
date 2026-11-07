@@ -23,7 +23,7 @@ const DEFAULT_CATEGORIES: Category[] = [
 const CUSTOM_COLORS = ['#7fb3ff', '#d6a4ff', '#ffb3c7', '#9fe870', '#ffd27f', '#7fe0e0']
 
 export const emptyState = (): AppState => ({
-  txns: [], subs: [], debts: [], messages: [],
+  txns: [], subs: [], debts: [], messages: [], payeeAliases: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   rules: {},
   settings: {

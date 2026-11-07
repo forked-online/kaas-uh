@@ -3,7 +3,7 @@ import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
 } from './schema'
-import type { AppState, Category, Debt, Message, Subscription, Txn } from './types'
+import type { AppState, Category, Debt, Message, PayeeAlias, Subscription, Txn } from './types'
 
 export const MAX_BACKUP_BYTES = 50 * 1024 * 1024
 const KDF_ITERATIONS = 600_000
@@ -83,6 +83,15 @@ function checkCashBalance(txns: readonly Txn[]) {
   }
 }
 
+function checkAliases(aliases: readonly PayeeAlias[]) {
+  const names = new Set(aliases.map((a) => a.name))
+  const seen = new Set<string>()
+  for (const a of aliases) {
+    if (seen.has(a.alias) || names.has(a.alias)) fail('payee alias')
+    seen.add(a.alias)
+  }
+}
+
 /** Runs an older payload through the same migrations as stored rows. `validate` still checks the result. */
 function upgrade(payload: Record<string, unknown>, schema: number, migrations: readonly Migration[]): Record<string, unknown> {
   const rows: Row[] = [versionRow(schema)]
@@ -139,6 +148,7 @@ const validCategory = (c: Category) =>
 
 const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K][number]) => boolean } } = {
   txns: { what: 'entry', valid: validTxn },
+  payeeAliases: { what: 'payee alias', valid: (x) => isId(x.id) && isText(x.name) && !!x.name.trim() && x.name.trim().toLowerCase() !== 'unknown payee' && isText(x.alias) && !!x.alias.trim() && x.alias.trim().toLowerCase() !== 'unknown payee' && x.name !== x.alias },
   subs: { what: 'subscription', valid: validSub },
   debts: { what: 'debt', valid: validDebt },
   messages: { what: 'message', valid: validMessage },
@@ -160,6 +170,7 @@ function validate(o: Record<string, unknown>): BackupData {
     }
   }
   const debts = new Set(lists.debts.map((d) => d.id))
+  checkAliases(lists.payeeAliases)
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
   checkCashBalance(lists.txns)
@@ -201,6 +212,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   const added = Object.fromEntries(
     BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
   )
+  checkAliases([...s.payeeAliases, ...(added.payeeAliases as PayeeAlias[])])
   const ids = new Set(s.messages.map((m) => m.id))
   const byRef = new Map(s.messages.flatMap((m) => (m.ref ? [[m.ref, m] as const] : [])))
   const byContent = new Map(s.messages.map((m) => [`${m.receivedAt}:${m.body}`, m]))
