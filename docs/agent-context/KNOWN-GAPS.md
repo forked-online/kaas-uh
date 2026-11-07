@@ -2,12 +2,18 @@
 
 ## Not verified
 
-- **Real phone.** All device testing used an Android 15 `google_apis` emulator. Real bank SMS, OEM Android variants and battery savers are untested in the APK.
-- **Restricted settings flow.** The test installed via `adb`, which does not trigger Android's sideload block. The on-screen steps have not been followed on a phone.
+- **Real phone.** Agent testing used an Android 15 `google_apis` emulator. The user has run a partial test on their phone and reported no breakage so far. OEM battery savers and the other points below remain unconfirmed.
+- **Restricted settings flow.** The test installed via `adb`, which does not trigger Android's sideload block. The user reports the block appeared on their phone and they overrode it in Settings. Whether Kaasu's on-screen steps were followed or accurate is unconfirmed.
 - **Release WebView debugging.** `MainActivity` turns it off for non-debuggable builds, but the emulator still exposed a devtools socket on the release APK. Probably emulator-image behavior. Check on a retail phone.
 - **Kaasu's own reminders firing at their planned time.** A test notification through the same plugin call was delivered in 45 seconds. Scheduled alarms were confirmed in `dumpsys alarm`, but were not observed firing, and reboot restore was not exercised.
 - **Tapping a notification** to open the right screen, especially from a cold start.
 - **Completing a share** to Drive, Files or email. Only opening and cancelling the share sheet was tested.
+
+- **No automated device test.** The emulator and `scripts/e2e-device.mjs` are gone. Native behaviour now relies on JVM unit tests and the user's phone checklist.
+
+## Reported by the user
+
+- **No control over SMS reading.** Granting permission immediately reads every inbox message from the last 30 days, from all senders, with no preview. Non-payment messages are parsed and dropped, but reach JavaScript memory first. The user confirmed the 30-day range on their phone and said the number of items felt like too many. Planned fix: E12 part 1 in `V2-PLAN.md`.
 
 ## Accepted limits
 

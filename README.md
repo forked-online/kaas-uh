@@ -23,12 +23,6 @@ pnpm apk:release   # signed with ~/.kaasu/keystore.properties
 
 ## Device test
 
-Needs one wiped emulator or test device, with the debug APK installed:
-
-```bash
-node scripts/e2e-device.mjs
-```
-
-It sends SMS with `adb emu`, so it only works on an emulator.
+There is no automated device test. See [`docs/agent-context/RULES.md`](docs/agent-context/RULES.md) for how to test.
 
 Agent context: [`docs/agent-context/`](docs/agent-context/STATUS.md).
