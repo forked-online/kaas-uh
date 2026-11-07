@@ -51,6 +51,10 @@ export const MIGRATIONS: readonly Migration[] = [(rows) => rows.map((r) => {
   if (r.collection !== 'txns') return r
   const value = parseRow(r)
   return { ...r, json: JSON.stringify({ ...value, refundOf: null }) }
+}), (rows) => rows.map((r) => {
+  if (r.collection !== 'txns') return r
+  const value = parseRow(r)
+  return { ...r, json: JSON.stringify({ ...value, cashKind: null }) }
 })]
 export const schemaVersion = (migrations: readonly Migration[] = MIGRATIONS) => migrations.length + 1
 

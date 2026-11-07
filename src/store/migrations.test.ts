@@ -35,7 +35,7 @@ const v1State = () => ({
   settings: { ...emptyState().settings, ...V1_SETTINGS },
 })
 const v1Payload = () => ({ txns: [V1_TXN], subs: [V1_SUB], debts: [V1_DEBT], messages: [V1_MESSAGE], categories: [V1_CATEGORY], rules: V1_RULES })
-const migratedTxn = { ...V1_TXN, refundOf: null }
+const migratedTxn = { ...V1_TXN, refundOf: null, cashKind: null }
 const migratedState = () => ({ ...v1State(), txns: [migratedTxn] })
 
 const dbWith = (rows: Row[]) => {

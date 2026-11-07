@@ -112,6 +112,7 @@ const ruleFor = (s: AppState, payee: string) => {
 }
 
 export function suggestDecision(s: AppState, m: Message): Suggestion {
+  if (m.type === 'out' && /\b(withdrawn|withdrawal)\b/i.test(m.body.slice(0, 2000))) return { kind: 'cash' }
   const debt = findDebt(s, m.payee)
   if (m.type === 'in') {
     if (debt) return { kind: 'repaid', debtId: debt.id }
@@ -138,6 +139,11 @@ export function logMessage(s: AppState, messageId: string, d: Decision): AppStat
   const done = setMessageStatus(s, m.id, 'logged')
 
   switch (d.kind) {
+    case 'cash': {
+      if (m.type !== 'out') throw new Error('Only money out can be moved to cash')
+      const txn = makeTxn({ ...base, type: 'out', categoryId: 'cash-transfer', payee: 'Move to cash', note: d.note, cashKind: 'withdrawal' })
+      return { ...done, txns: [...s.txns, txn] }
+    }
     case 'expense':
     case 'income': {
       const txn = makeTxn({ ...base, type: m.type, categoryId: d.categoryId, payee: name, note: d.note })
@@ -180,13 +186,25 @@ export function logMessage(s: AppState, messageId: string, d: Decision): AppStat
 }
 
 export const logBatch = (s: AppState, ids: string[], categoryId: string, note: string) =>
-  ids.reduce((state, id) => logMessage(state, id, { kind: 'expense', categoryId, note, remember: false }), s)
+  ids.reduce((state, id) => {
+    const message = must(state.messages.find((m) => m.id === id), 'This message')
+    if (suggestDecision(state, message).kind === 'cash') throw new Error('Review cash withdrawals individually')
+    return logMessage(state, id, { kind: 'expense', categoryId, note, remember: false })
+  }, s)
 
 // Entries
 
 export function addManualTxn(s: AppState, t: { type: Direction; amount: number; categoryId: string; payee: string; note: string; date: string }): AppState {
   assertAmount(t.amount)
   return { ...s, txns: [...s.txns, makeTxn({ ...t, source: 'manual' })] }
+}
+
+export const cashBalance = (s: AppState) => s.txns.reduce((sum, t) => sum + (t.cashKind === 'withdrawal' || t.cashKind === 'adjustment-in' ? t.amount : t.cashKind === 'spend' || t.cashKind === 'adjustment-out' ? -t.amount : 0), 0)
+
+export function addCashTxn(s: AppState, t: { amount: number; categoryId: string; payee: string; note: string; date: string; kind: 'spend' | 'adjustment-in' | 'adjustment-out' }): AppState {
+  assertAmount(t.amount)
+  const { kind, ...entry } = t
+  return { ...s, txns: [...s.txns, makeTxn({ ...entry, type: kind === 'adjustment-in' ? 'in' : 'out', source: 'manual', cashKind: kind })] }
 }
 
 export const updateTxn = (s: AppState, id: string, patch: { categoryId?: string; note?: string }): AppState => ({
@@ -196,7 +214,7 @@ export const updateTxn = (s: AppState, id: string, patch: { categoryId?: string;
 export function linkRefund(s: AppState, refundId: string, purchaseId: string): AppState {
   const refund = must(s.txns.find((t) => t.id === refundId), 'This refund')
   const purchase = must(s.txns.find((t) => t.id === purchaseId), 'This purchase')
-  if (refund.type !== 'in' || refund.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.date > refund.date) throw new Error('Choose a valid purchase and refund')
+  if (refund.type !== 'in' || refund.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.cashKind || purchase.date > refund.date) throw new Error('Choose a valid purchase and refund')
   const already = s.txns.filter((t) => t.refundOf === purchase.id && t.id !== refund.id).reduce((sum, t) => sum + t.amount, 0)
   if (refund.amount > purchase.amount - already) throw new Error('Refunds cannot exceed the purchase')
   return { ...s, txns: replaceById(s.txns, { ...refund, refundOf: purchase.id }) }
@@ -206,7 +224,7 @@ export function refundCandidates(s: AppState, refund: Txn): Txn[] {
   const key = normalize(refund.payee)
   const refunded = new Map<string, number>()
   for (const t of s.txns) if (t.refundOf && t.id !== refund.id) refunded.set(t.refundOf, (refunded.get(t.refundOf) ?? 0) + t.amount)
-  return s.txns.filter((t) => t.type === 'out' && t.categoryId !== 'lent' && t.date <= refund.date && t.amount - (refunded.get(t.id) ?? 0) >= refund.amount)
+  return s.txns.filter((t) => t.type === 'out' && t.categoryId !== 'lent' && !t.cashKind && t.date <= refund.date && t.amount - (refunded.get(t.id) ?? 0) >= refund.amount)
     .sort((a, b) => Number(normalize(b.payee) === key) - Number(normalize(a.payee) === key) || b.date.localeCompare(a.date))
     .slice(0, 5)
 }
@@ -316,6 +334,8 @@ export function deleteDebt(s: AppState, id: string): AppState {
 // Categories and totals
 
 const SPECIAL: Record<string, Category> = {
+  'cash-transfer': { id: 'cash-transfer', name: 'Move to cash', color: '#b4adbd', kind: 'out', budget: 0 },
+  'cash-adjustment': { id: 'cash-adjustment', name: 'Cash adjustment', color: '#b4adbd', kind: 'out', budget: 0 },
   lent: { id: 'lent', name: 'Lent to friend', color: '#b4adbd', kind: 'out', budget: 0 },
   repay: { id: 'repay', name: 'Debt repaid', color: '#74dcb9', kind: 'in', budget: 0 },
 }
@@ -347,8 +367,8 @@ export function monthTotals(s: AppState, month: string) {
       if (purchase) continue
     }
     if (monthOf(t.date) !== month) continue
-    if (t.type === 'in' && t.categoryId !== 'repay') income += t.amount
-    if (t.type === 'out' && t.categoryId !== 'lent') spent += t.amount
+    if (t.type === 'in' && t.categoryId !== 'repay' && t.cashKind !== 'adjustment-in') income += t.amount
+    if (t.type === 'out' && t.categoryId !== 'lent' && t.cashKind !== 'withdrawal') spent += t.amount
   }
   const unlogged = pendingMessages(s).filter((m) => m.type === 'out' && monthOf(localDate(new Date(m.receivedAt))) === month).reduce((sum, m) => sum + m.amount, 0)
   return { income, spent, unlogged }

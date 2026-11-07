@@ -25,7 +25,7 @@ export function parseSms(input: string): ParsedSms {
   if (!(amount > 0)) return skipped('No amount found')
 
   const creditAt = raw.search(/\b(credited|received|refund(ed)?|reversed|deposited)\b/i)
-  const debitAt = raw.search(/\b(debited|sent|spent|paid|withdrawn|purchase)\b/i)
+  const debitAt = raw.search(/\b(debited|sent|spent|paid|withdrawn|withdrawal|purchase)\b/i)
   if (creditAt < 0 && debitAt < 0) return skipped('No credit or debit wording')
   const type = debitAt >= 0 && (creditAt < 0 || debitAt < creditAt) ? 'out' : 'in'
 

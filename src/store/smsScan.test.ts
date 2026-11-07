@@ -259,7 +259,7 @@ describe('upgrading a V1 install', () => {
   it('keeps all data and reads no text until senders are approved', async () => {
     const loaded = await loadState(v1Db())
     expect(loaded.messages).toHaveLength(2)
-    expect(loaded.txns).toEqual([{ ...V1_TXN, refundOf: null }])
+    expect(loaded.txns).toEqual([{ ...V1_TXN, refundOf: null, cashKind: null }])
     expect(loaded.settings).toMatchObject(V1_SETTINGS)
     expect(pendingMessages(loaded).map((m) => m.id)).toEqual(['m-2'])
     expect(smsStatus(loaded)).toBe('setup')
@@ -285,7 +285,7 @@ describe('upgrading a V1 install', () => {
     const inbox = await readApproved(api, since, ['INVBNK'])
     const h = holder(confirmIntake(loaded, { startMs: since, approved: ['INVBNK'], declined: ['PIZZAS'] }, inbox, NOW))
     expect(smsStatus(h.get())).toBe('on')
-    expect(h.get().txns).toEqual([{ ...V1_TXN, refundOf: null }])
+    expect(h.get().txns).toEqual([{ ...V1_TXN, refundOf: null, cashKind: null }])
     expect(h.get().messages.filter((m) => m.nativeId === '101')).toHaveLength(1)
     expect(pendingMessages(h.get()).map((m) => m.nativeId)).toEqual(['100', '201', '202'])
     await scanInbox(api, h.current, h.commit, NOW + 30_000)

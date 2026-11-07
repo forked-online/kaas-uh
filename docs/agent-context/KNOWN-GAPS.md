@@ -2,6 +2,8 @@
 
 ## Not verified
 
+- **Cash wallet browser and phone.** The dev server started, but Playwright refused to start because its browser profile was already in use; no cash screen flow was exercised. Schema 3 migration on real SQLite and the Android UI remain unverified; make a fresh backup before phone testing.
+- **ATM formats.** Cash withdrawal recognition uses invented examples only; masked real ATM formats have not been supplied or verified. Withdrawal suggestions are heuristic and require confirmation.
 - **Real phone.** Agent testing used an Android 15 `google_apis` emulator. The user has run a partial test on their phone and reported no breakage so far. OEM battery savers and the other points below remain unconfirmed.
 - **Restricted settings flow.** The test installed via `adb`, which does not trigger Android's sideload block. The user reports the block appeared on their phone and they overrode it in Settings. Whether Kaasu's on-screen steps were followed or accurate is unconfirmed.
 - **Release WebView debugging.** `MainActivity` turns it off for non-debuggable builds, but the emulator still exposed a devtools socket on the release APK. Probably emulator-image behavior. Check on a retail phone.
@@ -26,6 +28,7 @@ Nothing open. The "no control over SMS reading" report is fixed in code by PR 2,
 
 ## Accepted limits
 
+- **Cash wallet scope (#3).** Bank balances and E4 account integration do not exist yet; cash is derived from tagged ledger entries. Quick add is not implemented yet. The 30-day cash prompt appears on Home only, based on the most recent dated cash entry; it is not a scheduled notification. Cash refunds cannot be linked to purchases yet. Issue #3 remains open.
 - Reminders are inexact, so they may arrive up to about an hour after 9am. Exact alarms would send the user to a system settings page.
 - SMS from approved senders is read on app open and every 30 seconds while the app is visible, once a start point and senders are chosen. Nothing runs in the background, so payments are only asked about after opening the app.
 - Sender limits are Kaasu's own. A spoofed message using an approved core name is read like a real one, and any prefix matches.

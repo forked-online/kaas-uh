@@ -26,6 +26,7 @@ export interface Txn {
   subscriptionPrevNext?: string
   subscriptionPrevAmount?: number
   refundOf?: string | null
+  cashKind?: 'withdrawal' | 'spend' | 'adjustment-in' | 'adjustment-out' | null
 }
 
 export interface Subscription {
@@ -125,12 +126,14 @@ export interface SenderCount {
 }
 
 export type Decision =
+  | { kind: 'cash'; note: string }
   | { kind: 'expense' | 'income'; categoryId: string; note: string; remember: boolean }
   | { kind: 'subscription'; subscriptionId: string; note: string }
   | { kind: 'lent'; debtId: string | null; person: string; askOn: string; note: string }
   | { kind: 'repaid'; debtId: string; note: string }
 
 export type Suggestion =
+  | { kind: 'cash' }
   | { kind: 'expense' | 'income'; categoryId: string | null; fromRule: boolean }
   | { kind: 'subscription'; subscriptionId: string }
   | { kind: 'lent'; debtId: string }
