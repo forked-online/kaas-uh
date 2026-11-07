@@ -208,17 +208,20 @@ export function refundCandidates(s: AppState, refund: Txn): Txn[] {
   for (const t of s.txns) if (t.refundOf && t.id !== refund.id) refunded.set(t.refundOf, (refunded.get(t.refundOf) ?? 0) + t.amount)
   return s.txns.filter((t) => t.type === 'out' && t.categoryId !== 'lent' && t.date <= refund.date && t.amount - (refunded.get(t.id) ?? 0) >= refund.amount)
     .sort((a, b) => Number(normalize(b.payee) === key) - Number(normalize(a.payee) === key) || b.date.localeCompare(a.date))
+    .slice(0, 5)
 }
+
+const removeTxns = (txns: Txn[], ids: Set<string>) => txns.filter((t) => !ids.has(t.id)).map((t) => {
+  if (!t.refundOf || !ids.has(t.refundOf)) return t
+  const { refundOf: _refundOf, ...unlinked } = t
+  return unlinked
+})
 
 export function deleteTxn(s: AppState, id: string): AppState {
   const target = must(s.txns.find((t) => t.id === id), 'This entry')
   const group = target.messageId ? s.txns.filter((t) => t.messageId === target.messageId) : [target]
   const ids = new Set(group.map((t) => t.id))
-  let next: AppState = { ...s, txns: s.txns.filter((t) => !ids.has(t.id)).map((t) => {
-    if (!t.refundOf || !ids.has(t.refundOf)) return t
-    const { refundOf: _refundOf, ...unlinked } = t
-    return unlinked
-  }) }
+  let next: AppState = { ...s, txns: removeTxns(s.txns, ids) }
 
   for (const t of group) {
     if (t.debtId) {
@@ -305,7 +308,7 @@ export function deleteDebt(s: AppState, id: string): AppState {
   return {
     ...s,
     debts: s.debts.filter((d) => d.id !== id),
-    txns: s.txns.filter((t) => !ids.has(t.id)),
+    txns: removeTxns(s.txns, ids),
     messages: s.messages.map((m) => (messageIds.has(m.id) ? { ...m, status: 'pending' as const } : m)),
   }
 }
