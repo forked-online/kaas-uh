@@ -1,0 +1,33 @@
+import { AppStoreProvider, useStore, type Screen } from './store/AppStore'
+import { ExportScreen, ImportScreen, SettingsScreen } from './ui/dataScreens'
+import { ActivityScreen, AddScreen, BulkScreen, HomeScreen, OnboardScreen, ReviewScreen, TxnScreen } from './ui/moneyScreens'
+import { AddDebtScreen, AddSubScreen, DebtScreen, DebtsScreen, InsightsScreen, SubScreen, SubsScreen } from './ui/trackScreens'
+
+const SCREENS: Record<Screen, () => React.JSX.Element | null> = {
+  onboard: OnboardScreen, home: HomeScreen, review: ReviewScreen, bulk: BulkScreen, activity: ActivityScreen, add: AddScreen, txn: TxnScreen,
+  subs: SubsScreen, sub: SubScreen, addSub: AddSubScreen, debts: DebtsScreen, debt: DebtScreen, addDebt: AddDebtScreen,
+  insights: InsightsScreen, settings: SettingsScreen, export: ExportScreen, import: ImportScreen,
+}
+
+function Current() {
+  const { route } = useStore()
+  const Component = SCREENS[route.screen]
+  return <Component key={route.screen + (route.id ?? '')} />
+}
+
+export function App() {
+  return (
+    <div className="phone">
+      <AppStoreProvider
+        render={(toast, saveError) => (
+          <>
+            {saveError && <div className="savefail" role="alert">Changes are not saving: {saveError}</div>}
+            {toast && <div className="toast" role="status">{toast}</div>}
+          </>
+        )}
+      >
+        <Current />
+      </AppStoreProvider>
+    </div>
+  )
+}

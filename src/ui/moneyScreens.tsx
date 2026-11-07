@@ -1,0 +1,368 @@
+import { useRef, useState } from 'react'
+import { addCycle, formatDate, formatMonth, localDate, monthOf } from '../domain/dates'
+import {
+  addManualTxn, categoryOf, debtLeft, deleteTxn, ignoreMessage, logBatch, logMessage, monthTotals, openDebts, pendingMessages, suggestDecision, updateTxn,
+} from '../domain/ledger'
+import { addDays } from '../domain/dates'
+import { formatInr, parseRupees } from '../domain/money'
+import { prettyPayee } from '../domain/parser'
+import type { Decision, Direction, Message } from '../domain/types'
+import { askNotificationPermission } from '../native/reminders'
+import { SmsInbox } from '../native/smsInbox'
+import { useStore } from '../store/AppStore'
+import { CategoryGrid, DebtRow, Fab, Header, Icon, Segment, stateTxnsByDate, SubRow, Tabs, TxnRow } from './parts'
+
+const SMALL_PAYMENT = 10000
+const DOUBLE_TAP_MS = 350
+const messageTime = (m: Message) => `${formatDate(localDate(new Date(m.receivedAt)))} at ${new Date(m.receivedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+
+export function OnboardScreen() {
+  const { update, tab, scan, toast } = useStore()
+  const [blocked, setBlocked] = useState(false)
+  const finish = (smsEnabled: boolean) => {
+    update((s) => ({ ...s, settings: { ...s.settings, onboarded: true, smsEnabled } }))
+    tab('home')
+  }
+  const allow = async () => {
+    try {
+      if ((await SmsInbox.requestPermissions()).sms !== 'granted') {
+        setBlocked(true)
+        return
+      }
+      await askNotificationPermission()
+      finish(true)
+      setTimeout(() => void scan().catch((cause: unknown) => toast('Could not read messages: ' + String(cause))), 0)
+    } catch (cause) {
+      toast(String(cause))
+    }
+  }
+  return (
+    <div className="scroll">
+      <Header title="Catch every payment" backButton={false} />
+      <p className="sub" style={{ fontSize: 15 }}>Kaasu reads bank and UPI messages, so a small payment never slips past you.</p>
+      <div className="sms"><small>Example</small>Rs.50.00 debited from a/c XX4821 to raju.teastall@okaxis</div>
+      <div className="hint" style={{ marginBottom: 16 }}><b>Then it asks:</b> ₹50 to Raju Teastall. What was this for?</div>
+      <div className="card"><b>Stays on this phone</b><p className="sub" style={{ margin: '6px 0 0' }}>No account, no cloud and no internet permission. OTPs and personal messages are never saved.</p></div>
+      {blocked && (
+        <div className="card" role="alert">
+          <b>Android blocked SMS access</b>
+          <ol className="steps">
+            <li>Open App settings below.</li>
+            <li>Tap the ⋮ menu and choose Allow restricted settings. Wording varies by phone.</li>
+            <li>Come back and tap Allow SMS access again.</li>
+          </ol>
+          <button className="btn alt" onClick={() => void SmsInbox.openAppSettings()}>Open App settings</button>
+        </div>
+      )}
+      <button className="btn" onClick={() => void allow()}>Allow SMS access</button>
+      <button className="btn alt" style={{ marginTop: 8 }} onClick={() => { void askNotificationPermission(); finish(false) }}>Log by hand instead</button>
+    </div>
+  )
+}
+
+export function HomeScreen() {
+  const { state, go, tab } = useStore()
+  const today = localDate()
+  const month = monthOf(today)
+  const { income, spent, unlogged } = monthTotals(state, month)
+  const left = income - spent - unlogged
+  const base = Math.max(income, spent + unlogged, 1)
+  const pending = pendingMessages(state)
+  const out = pending.filter((m) => m.type === 'out').reduce((a, m) => a + m.amount, 0)
+  const cameIn = pending.filter((m) => m.type === 'in').reduce((a, m) => a + m.amount, 0)
+  const due = openDebts(state).filter((d) => d.nextAsk <= today)
+  const soon = state.subs.filter((x) => x.active && x.next <= addDays(today, 10)).sort((a, b) => a.next.localeCompare(b.next)).slice(0, 3)
+  const recent = stateTxnsByDate(state).slice(0, 4)
+  return (
+    <>
+      <div className="scroll navpad">
+        <Header title={formatMonth(month)} backButton={false} right={<button className="round" onClick={() => go('settings')} aria-label="Settings"><Icon name="gear" /></button>} />
+        <div className="hero">
+          <div className="lbl">Left this month</div>
+          <div className={`big ${left < 0 ? 'out' : ''}`}>{left < 0 ? '−' : ''}{formatInr(Math.abs(left))}</div>
+          <div className="ribbon" role="img" aria-label="Income split into spent, unlogged and left">
+            {spent > 0 && <i className="s" style={{ flex: spent / base }} />}
+            {unlogged > 0 && <i className="u" style={{ flex: unlogged / base }} />}
+            {left > 0 && <i className="l" style={{ flex: left / base }} />}
+          </div>
+          <div className="legend"><div><b>{formatInr(income)}</b>Income</div><div><b>{formatInr(spent)}</b>Spent</div><div><b>{formatInr(unlogged)}</b>Unlogged</div></div>
+        </div>
+        {!state.settings.smsEnabled && (
+          <button className="alert off" onClick={() => go('settings')}><span className="m"><b>SMS tracking is off</b><span>Forgotten payments will be missed</span></span><Icon name="next" /></button>
+        )}
+        {pending.length > 0 && (
+          <button className="alert" onClick={() => go('review')}>
+            <span className="m"><b>{pending.length} payment{pending.length > 1 ? 's' : ''} to explain</b><span>{[out ? `${formatInr(out)} went out` : '', cameIn ? `${formatInr(cameIn)} came in` : ''].filter(Boolean).join(', ')}</span></span>
+            <Icon name="next" />
+          </button>
+        )}
+        {due.length > 0 && <><Section title="Ask about money" action="All debts" onAction={() => tab('debts')} /><div className="panel">{due.map((d) => <DebtRow key={d.id} debt={d} />)}</div></>}
+        {soon.length > 0 && <><Section title="Subscriptions soon" action="All" onAction={() => tab('subs')} /><div className="panel">{soon.map((x) => <SubRow key={x.id} sub={x} />)}</div></>}
+        <Section title="Recent" action="All activity" onAction={() => tab('activity')} />
+        {recent.length > 0 ? <div className="panel">{recent.map((t) => <TxnRow key={t.id} txn={t} />)}</div> : <p className="empty">No entries yet. Add one with the + button.</p>}
+      </div>
+      <Fab /><Tabs />
+    </>
+  )
+}
+
+const Section = ({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) => (
+  <div className="sec"><h3>{title}</h3>{action && <button onClick={onAction}>{action}</button>}</div>
+)
+
+type Purpose = 'expense' | 'income' | 'subscription' | 'lent' | 'repaid'
+
+export function ReviewScreen() {
+  const { state } = useStore()
+  const [index, setIndex] = useState(0)
+  const pending = pendingMessages(state)
+  const message = pending[Math.min(index, pending.length - 1)]
+  if (!message) return <ReviewDone />
+  return <ReviewCard key={message.id} message={message} position={Math.min(index, pending.length - 1)} total={pending.length} onLater={() => setIndex((i) => i + 1)} />
+}
+
+function ReviewDone() {
+  const { tab } = useStore()
+  return (
+    <div className="scroll">
+      <Header title="All explained" backButton={false} />
+      <p className="sub">Every payment has an answer.</p>
+      <button className="btn" onClick={() => tab('home')}>Back to Home</button>
+    </div>
+  )
+}
+
+function ReviewCard({ message: m, position, total, onLater }: { message: Message; position: number; total: number; onLater: () => void }) {
+  const { state, update, go, tab, toast } = useStore()
+  const suggestion = suggestDecision(state, m)
+  const isOut = m.type === 'out'
+  const name = prettyPayee(m.payee)
+  const debts = openDebts(state)
+  const [purpose, setPurpose] = useState<Purpose>(suggestion.kind)
+  const [categoryId, setCategoryId] = useState<string | null>('categoryId' in suggestion ? suggestion.categoryId : null)
+  const [remember, setRemember] = useState(false)
+  const [note, setNote] = useState('')
+  const [debtId, setDebtId] = useState<string | null>('debtId' in suggestion ? suggestion.debtId : null)
+  const [person, setPerson] = useState('')
+  const [askOn, setAskOn] = useState(addDays(localDate(), 14))
+  const subscription = state.subs.find((x) => 'subscriptionId' in suggestion && x.id === suggestion.subscriptionId)
+  const picked = state.debts.find((d) => d.id === debtId)
+  const small = pendingMessages(state).filter((x) => x.type === 'out' && x.amount <= SMALL_PAYMENT).length
+
+  const options: [Purpose, string][] = isOut
+    ? [['expense', 'Expense'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
+    : [['income', 'Income'], ...(debts.length ? ([['repaid', 'Debt repaid']] as [Purpose, string][]) : [])]
+
+  const decision = (): Decision | null => {
+    if (purpose === 'expense' || purpose === 'income') return categoryId ? { kind: purpose, categoryId, note, remember } : null
+    if (purpose === 'subscription') return subscription ? { kind: 'subscription', subscriptionId: subscription.id, note } : null
+    if (purpose === 'repaid') return debtId ? { kind: 'repaid', debtId, note } : null
+    if (!askOn || (!debtId && !person.trim())) return null
+    return { kind: 'lent', debtId, person, askOn, note }
+  }
+  const ready = decision()
+  // The next card appears under the finger, so a double tap must not log it too.
+  const shownAt = useRef(Date.now())
+  const finish = (change: Parameters<typeof update>[0], text: string) => {
+    if (Date.now() - shownAt.current < DOUBLE_TAP_MS) return
+    if (update(change, text) && total === 1) tab('home')
+  }
+
+  return (
+    <>
+      <div className="scroll">
+        <div className="top small">
+          <button className="round" onClick={() => tab('home')} aria-label="Close"><Icon name="close" /></button>
+          <h2>What was this for?</h2>
+          <span className="sub tnum">{position + 1} of {total}</span>
+        </div>
+        <div className="ticks">{Array.from({ length: Math.min(total, 30) }, (_, n) => <i key={n} className={n <= position ? 'done' : ''} />)}</div>
+        {small >= 2 && <button className="smallbatch" onClick={() => go('bulk')}><span style={{ flex: 1 }}><b>{small} small payments up to {formatInr(SMALL_PAYMENT)}?</b> Log them together</span><Icon name="next" size={18} /></button>}
+        <div className="sms"><small>{m.from}, {messageTime(m)}</small>{m.body}</div>
+        <div className={`bigamt ${isOut ? 'out' : 'in'}`}>{isOut ? '−' : '+'}{formatInr(m.amount)}</div>
+        <div className="sub">{isOut ? 'to' : 'from'} <b>{name}</b>{m.account ? `, account ${m.account}` : ''}</div>
+        <label className="f">This was</label>
+        <Segment value={purpose} options={options} onChange={setPurpose} />
+        {(purpose === 'expense' || purpose === 'income') && (
+          <>
+            <label className="f">Category{'fromRule' in suggestion && suggestion.fromRule ? ', from your saved rule' : ''}</label>
+            <CategoryGrid kind={m.type as Direction} value={categoryId} onChange={setCategoryId} />
+            <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Always use this for {name}</label>
+          </>
+        )}
+        {purpose === 'subscription' && subscription && (
+          <div className="hint">Matches <b>{subscription.name}</b>. Next charge moves to {formatDate(addCycle(subscription.next, subscription.cycle, subscription.anchorDay))}.{subscription.amount !== m.amount ? ` Price changes from ${formatInr(subscription.amount)} to ${formatInr(m.amount)}.` : ''}</div>
+        )}
+        {purpose === 'repaid' && (
+          <>
+            <label className="f">Who paid back?</label>
+            <div className="chips">{debts.map((d) => <button key={d.id} className={`chip ${debtId === d.id ? 'on' : ''}`} onClick={() => setDebtId(d.id)}>{d.person}, {formatInr(debtLeft(d))}</button>)}</div>
+            {picked && <div className="hint">{m.amount > debtLeft(picked) ? `${picked.person} owes ${formatInr(debtLeft(picked))}. The extra ${formatInr(m.amount - debtLeft(picked))} will count as income.` : `${picked.person} will owe ${formatInr(debtLeft(picked) - m.amount)} after this.`}</div>}
+          </>
+        )}
+        {purpose === 'lent' && (
+          <>
+            <label className="f">Lent to</label>
+            <div className="chips">
+              <button className={`chip ${debtId === null ? 'on' : ''}`} onClick={() => setDebtId(null)}>New person</button>
+              {debts.map((d) => <button key={d.id} className={`chip ${debtId === d.id ? 'on' : ''}`} onClick={() => setDebtId(d.id)}>{d.person}</button>)}
+            </div>
+            {debtId === null && <><label className="f" htmlFor="person">Name</label><input className="i" id="person" value={person} placeholder={name} onChange={(e) => setPerson(e.target.value)} /></>}
+            <label className="f" htmlFor="askOn">Remind me to ask on</label>
+            <input className="i" id="askOn" type="date" value={askOn} onChange={(e) => setAskOn(e.target.value)} />
+          </>
+        )}
+        <label className="f" htmlFor="note">Note, if you want one</label>
+        <input className="i" id="note" value={note} placeholder="Tea with team" onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <div className="dock">
+        <button className="btn" disabled={!ready} onClick={() => { if (ready) finish((s) => logMessage(s, m.id, ready), `${formatInr(m.amount)} logged`) }}>Log {formatInr(m.amount)}</button>
+        <div className="acts">
+          <button onClick={() => { if (position + 1 >= total) { tab('home'); toast('Still waiting. They stay on Home.') } else onLater() }}>Ask me later</button>
+          <button onClick={() => finish((s) => ignoreMessage(s, m.id), 'Ignored')}>Not a real spend</button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function BulkScreen() {
+  const { state, update, back, tab } = useStore()
+  const candidates = pendingMessages(state).filter((m) => m.type === 'out' && m.amount <= SMALL_PAYMENT)
+  const [off, setOff] = useState<Set<string>>(new Set())
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const chosen = candidates.filter((m) => !off.has(m.id))
+  const total = chosen.reduce((a, m) => a + m.amount, 0)
+  const toggle = (id: string) => setOff((prev) => {
+    const next = new Set(prev)
+    if (!next.delete(id)) next.add(id)
+    return next
+  })
+  const log = () => {
+    if (!categoryId) return
+    const ok = update((s) => logBatch(s, chosen.map((m) => m.id), categoryId, note), `${chosen.length} payments, ${formatInr(total)} logged`)
+    if (!ok) return
+    if (pendingMessages(state).length === chosen.length) tab('home')
+    else back()
+  }
+  return (
+    <>
+      <div className="scroll">
+        <Header title="Small payments" />
+        <p className="sub">Give them one category. Untick anything that was different.</p>
+        <div className="panel">
+          {candidates.map((m) => (
+            <label key={m.id} className="row">
+              <input type="checkbox" checked={!off.has(m.id)} onChange={() => toggle(m.id)} />
+              <span className="m"><div className="t">{prettyPayee(m.payee)}</div><div className="s">{messageTime(m)}</div></span>
+              <span className="a out">−{formatInr(m.amount)}</span>
+            </label>
+          ))}
+        </div>
+        <label className="f">Category</label>
+        <CategoryGrid kind="out" value={categoryId} onChange={setCategoryId} />
+        <label className="f" htmlFor="bnote">Note, if you want one</label>
+        <input className="i" id="bnote" value={note} placeholder="Small daily spends" onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <div className="dock"><button className="btn" disabled={chosen.length === 0 || !categoryId} onClick={log}>Log {chosen.length} for {formatInr(total)}</button></div>
+    </>
+  )
+}
+
+type Filter = 'all' | 'out' | 'in' | 'sms'
+const VISIBLE_STEP = 200
+
+export function ActivityScreen() {
+  const { state } = useStore()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  const [visible, setVisible] = useState(VISIBLE_STEP)
+  const q = query.toLowerCase()
+  const matches = stateTxnsByDate(state).filter((t) =>
+    (filter === 'all' || (filter === 'sms' ? t.source === 'sms' : t.type === filter)) &&
+    (!q || `${t.payee} ${t.note} ${categoryOf(state, t.categoryId).name}`.toLowerCase().includes(q)))
+  const shown = matches.slice(0, visible)
+  const days = [...new Set(shown.map((t) => t.date))]
+  const filters: [Filter, string][] = [['all', 'All'], ['out', 'Money out'], ['in', 'Money in'], ['sms', 'From SMS']]
+  return (
+    <>
+      <div className="scroll navpad">
+        <Header title="Activity" backButton={false} />
+        <input className="i" aria-label="Search" placeholder="Search payee, category or note" value={query} style={{ marginBottom: 10 }} onChange={(e) => setQuery(e.target.value)} />
+        <div className="chips">{filters.map(([v, label]) => <button key={v} className={`chip ${filter === v ? 'on' : ''}`} onClick={() => setFilter(v)}>{label}</button>)}</div>
+        {days.length === 0 && <p className="empty">{state.txns.length ? 'No entries match. Try another word or filter.' : 'No entries yet. Add one with the + button.'}</p>}
+        {days.map((d) => <div key={d}><div className="day">{formatDate(d)}</div><div className="panel">{shown.filter((t) => t.date === d).map((t) => <TxnRow key={t.id} txn={t} />)}</div></div>)}
+        {matches.length > visible && <button className="btn alt" onClick={() => setVisible((v) => v + VISIBLE_STEP)}>Show more</button>}
+      </div>
+      <Fab /><Tabs />
+    </>
+  )
+}
+
+export function AddScreen() {
+  const { update, back, toast } = useStore()
+  const [type, setType] = useState<Direction>('out')
+  const [amount, setAmount] = useState('')
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [payee, setPayee] = useState('')
+  const [date, setDate] = useState(localDate())
+  const [note, setNote] = useState('')
+  const save = () => {
+    const paise = parseRupees(amount)
+    if (paise === null) return toast('Enter a valid amount')
+    if (!categoryId) return toast('Choose a category')
+    if (!date) return toast('Choose a date')
+    if (update((s) => addManualTxn(s, { type, amount: paise, categoryId, payee: payee.trim() || 'Manual entry', note, date }), 'Entry saved')) back()
+  }
+  return (
+    <>
+      <div className="scroll">
+        <Header title="Add entry" />
+        <Segment value={type} options={[['out', 'Money out'], ['in', 'Money in']]} onChange={(t) => { setType(t); setCategoryId(null) }} />
+        <label className="f" htmlFor="amt">Amount</label>
+        <input className="i big tnum" id="amt" inputMode="decimal" value={amount} placeholder="₹0" onChange={(e) => setAmount(e.target.value)} />
+        <label className="f">Category</label>
+        <CategoryGrid kind={type} value={categoryId} onChange={setCategoryId} />
+        <label className="f" htmlFor="payee">{type === 'out' ? 'Paid to' : 'Received from'}</label>
+        <input className="i" id="payee" value={payee} onChange={(e) => setPayee(e.target.value)} />
+        <label className="f" htmlFor="date">Date</label>
+        <input className="i" id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <label className="f" htmlFor="anote">Note</label>
+        <input className="i" id="anote" value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <div className="dock"><button className="btn" onClick={save}>Save entry</button></div>
+    </>
+  )
+}
+
+export function TxnScreen() {
+  const { state, route, update, back } = useStore()
+  const txn = state.txns.find((t) => t.id === route.id)
+  const [note, setNote] = useState(txn?.note ?? '')
+  if (!txn) return <Missing />
+  const message = state.messages.find((m) => m.id === txn.messageId)
+  const fixed = txn.categoryId === 'lent' || txn.categoryId === 'repay'
+  return (
+    <div className="scroll">
+      <Header title="Entry" />
+      <div className={`bigamt ${txn.type}`} style={{ marginTop: 0 }}>{txn.type === 'out' ? '−' : '+'}{formatInr(txn.amount)}</div>
+      <p className="sub">{txn.payee}, {formatDate(txn.date)}</p>
+      {message && <div className="sms"><small>Original message</small>{message.body}</div>}
+      {fixed ? <div className="hint">Linked to a debt, so it does not count as income or spending.</div> : (
+        <><label className="f">Category</label><CategoryGrid kind={txn.type} value={txn.categoryId} onChange={(categoryId) => update((s) => updateTxn(s, txn.id, { categoryId }))} /></>
+      )}
+      <label className="f" htmlFor="tnote">Note</label>
+      <input className="i" id="tnote" value={note} onChange={(e) => setNote(e.target.value)} />
+      <button className="btn" onClick={() => { if (update((s) => updateTxn(s, txn.id, { note }), 'Changes saved')) back() }}>Save changes</button>
+      <button className="btn alt" style={{ marginTop: 8 }} onClick={() => { if (update((s) => deleteTxn(s, txn.id), message ? 'Deleted. The message is back in review.' : 'Deleted')) back() }}>
+        {message ? 'Delete and review message again' : 'Delete entry'}
+      </button>
+    </div>
+  )
+}
+
+export function Missing() {
+  const { tab } = useStore()
+  return <div className="scroll"><Header title="Not found" backButton={false} /><p className="sub">This item no longer exists.</p><button className="btn" onClick={() => tab('home')}>Back to Home</button></div>
+}
