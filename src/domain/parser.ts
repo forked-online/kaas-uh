@@ -50,7 +50,7 @@ export function parseSms(input: string, receivedAt?: number): ParsedSms {
   const raw = input.slice(0, MAX_SMS_LENGTH)
   if (/\botp\b|one.?time pass|verification code/i.test(raw)) return skipped('OTP, money has not moved')
   if (/\b(failed|declined|unsuccessful|could not|not processed)\b/i.test(raw)) return skipped('Failed payment')
-  if (/will be debited|collect request|has requested|pre-?approved|\b(?:offer|cashback|win|loan)\b|\bget\s+\d+(?:\.\d+)?\s*%|of your choice/i.test(raw)) {
+  if (/will be debited|collect request|has requested|pre-?approved|\boffer\b/i.test(raw)) {
     return skipped('Request, bill or promo. Money has not moved')
   }
 
@@ -64,6 +64,8 @@ export function parseSms(input: string, receivedAt?: number): ParsedSms {
     const clause = raw.slice(start, tail < 0 ? raw.length : m.index + tail)
     return /(?:\brs\b|\binr\b|₹)/i.test(clause)
   })
+  const loanOffer = /\bget\b[^.]{0,100}\bloan\b/i.test(raw) && !/(?:a\/c|acct|account|card)\s*(?:no\.?\s*)?[x*.]*\d{3,4}/i.test(raw) && !/\bemi\b[^.]{0,30}(?:rs\.?|inr|₹)\s*[\d,]+/i.test(raw)
+  if (isBill && !completed && (/\b(?:cashback|win)\b|\bget\s+\d+(?:\.\d+)?\s*%|of your choice/i.test(raw) || loanOffer)) return skipped('Request, bill or promo. Money has not moved')
   const total = isBill && !completed ? raw.match(/\btotal(?:\s+(?:amount|amt))?\s+(?:due|payable)\s*[:\-]?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1] ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+total(?:\s+(?:amount|amt))?\s+(?:due|payable)\b/i)?.[1] : undefined
   const amounts = [...raw.matchAll(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi)].map((m) => Number.parseFloat(m[1]!.replace(/,/g, '')))
   const amountText = total ?? (isBill && !completed && /\bmin(?:imum)?(?:\s+(?:amount|amt))?\s+due\b/i.test(raw) ? String(Math.max(...amounts, 0)) : undefined) ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
