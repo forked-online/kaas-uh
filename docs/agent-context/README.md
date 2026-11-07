@@ -5,11 +5,8 @@ Offline Android budget tracker built with React and Capacitor. V1 is built and t
 ## Resume here
 
 1. Read `RULES.md`, then `STATUS.md` for current state.
-2. Cover the open items in `V2-QUESTIONS.md`. Record answers there, and update `V2-PLAN.md`.
-3. Add the Control Center screens and chosen features to the prototype (J4).
-4. Write the 1.1 implementation plan.
-
-Don't write V2 production code until the user approves that plan.
+2. Continue `ISSUES-STACK-PLAN.md`, the approved stack of E12 part 1 and issues #1 to #9.
+3. Remaining items in `V2-QUESTIONS.md` and the rest of `V2-PLAN.md` come after that stack.
 
 ## Files
 
@@ -18,7 +15,7 @@ Don't write V2 production code until the user approves that plan.
 - `KNOWN-GAPS.md`: V1 limits and unverified points
 - `PLAN.md`: V1 milestones, all built
 - `ISSUES-STACK-PLAN.md`: stacked PR plan for E12 part 1 and issues #1 to #9, in progress
-- `blockers/github-push-denied.md`: why the stack is local only
+- `blockers/github-push-denied.md`: an earlier push denial, and what to do if it returns
 - `V2-PLAN.md`: V2 epics, E0 to E12
 - `V2-QUESTIONS.md`: open questions for the user
 - `research/v2-control-brainstorm.md`: control options and trade-offs

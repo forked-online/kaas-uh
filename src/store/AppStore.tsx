@@ -114,7 +114,7 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
     let active = true
     const start = async () => {
       const db: Db = Capacitor.isNativePlatform() ? await openSqliteDb() : localDb
-      const loaded = await loadState(db)
+      const loaded = await loadState(db, undefined, (cause) => setSaveError(messageOf(cause)))
       if (!active) return
       writer.current = new Writer(db, (cause) => setSaveError(messageOf(cause)))
       stateRef.current = loaded

@@ -249,6 +249,23 @@ describe('loading stored rows', () => {
     expect(await loadState(db)).toEqual(v1State())
   })
 
+  it('still opens the data when only the version stamp cannot be written, and reports it', async () => {
+    const db = dbWith(v1Rows())
+    db.fail = true
+    const reported: unknown[] = []
+    expect(await loadState(db, undefined, (cause) => reported.push(cause))).toEqual(v1State())
+    expect(reported).toHaveLength(1)
+    expect([...db.rows.values()]).toEqual(v1Rows())
+  })
+
+  it('never opens the data when a real migration cannot be written', async () => {
+    const db = dbWith(v1Rows())
+    db.fail = true
+    const reported: unknown[] = []
+    await expect(loadState(db, [noteAll('!')], (cause) => reported.push(cause))).rejects.toThrow('write failed')
+    expect(reported).toEqual([])
+  })
+
   it.each([
     ['invalid JSON', { collection: 'txns', id: 't-2', json: '{"body":"private text' }],
     ['null', { collection: 'txns', id: 't-2', json: 'null' }],

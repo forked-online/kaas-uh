@@ -1,5 +1,5 @@
 import { emptyState } from '../domain/ledger'
-import { LIST_NAMES, listFromRows, META_NAMES, metaFromRows, migrateRows, MIGRATIONS, type Migration, type Row } from '../domain/schema'
+import { LIST_NAMES, listFromRows, META_NAMES, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, type Migration, type Row } from '../domain/schema'
 import type { AppState } from '../domain/types'
 
 export type { Row }
@@ -45,12 +45,20 @@ function diffRows(before: Row[], after: Row[]): Diff {
 }
 
 /** Reads, and upgrades the stored rows if needed. Any failure before `apply` leaves them untouched. */
-export async function loadState(db: Db, migrations: readonly Migration[] = MIGRATIONS): Promise<AppState> {
+export async function loadState(db: Db, migrations: readonly Migration[] = MIGRATIONS, onStampFailed?: (cause: unknown) => void): Promise<AppState> {
   const stored = await db.load()
   const rows = migrateRows(stored, migrations)
   const state = rowsToState(rows)
   const diff = diffRows(stored, rows)
-  if (diff.puts.length > 0 || diff.deletes.length > 0) await db.apply(diff)
+  if (diff.puts.length > 0 || diff.deletes.length > 0) {
+    try {
+      await db.apply(diff)
+    } catch (cause) {
+      // At schema 1 the write is only the stamp, and a missing stamp already reads as 1, so the data is still safe to open.
+      if (!onStampFailed || schemaVersion(migrations) > 1) throw cause
+      onStampFailed(cause)
+    }
+  }
   return state
 }
 
