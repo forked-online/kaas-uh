@@ -41,6 +41,16 @@ export interface Subscription {
   active: boolean
 }
 
+/** A payee the user said "not now" to, with the amount and cycle that pattern had at that time. */
+export interface SubscriptionDismissal {
+  id: string
+  key: string
+  name: string
+  amount: number
+  cycle: Cycle
+  dismissedAt: string
+}
+
 export interface DebtEvent {
   kind: 'lent' | 'asked' | 'repaid'
   date: string
@@ -107,6 +117,8 @@ export interface Settings {
   scanLog: ScanLogEntry[]
   billTrustedSenders: string[]
   billDeclinedSenders: string[]
+  /** The next "still using this?" review. Null asks once a payment has appeared. */
+  subReviewAt: string | null
 }
 
 /** Counts only, so it can never hold skipped text or anything about senders that aren't approved. */
@@ -122,6 +134,7 @@ export interface AppState {
   payeeAliases: PayeeAlias[]
   txns: Txn[]
   subs: Subscription[]
+  subDismissals: SubscriptionDismissal[]
   debts: Debt[]
   messages: Message[]
   categories: Category[]

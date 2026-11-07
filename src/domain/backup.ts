@@ -2,11 +2,12 @@ import { categoryOf } from './ledger'
 import { MAX_BILLS, MAX_OPEN_BILLS, sameBill } from './bills'
 import { isValidCore } from './senders'
 import { MAX_PAYEE_ALIASES, validAliases } from './payees'
+import { MAX_DISMISSALS } from './subscriptions'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
 } from './schema'
-import type { AppState, Category, Debt, Message, PayeeAlias, Subscription, Txn } from './types'
+import type { AppState, Category, Debt, Message, PayeeAlias, Subscription, SubscriptionDismissal, Txn } from './types'
 
 export const MAX_BACKUP_BYTES = 50 * 1024 * 1024
 const KDF_ITERATIONS = 600_000
@@ -142,6 +143,9 @@ const validTxn = (t: Txn) =>
 const validSub = (x: Subscription) =>
   isId(x.id) && isText(x.name) && isAmount(x.amount) && (x.cycle === 'Monthly' || x.cycle === 'Yearly') && isDate(x.next) &&
   Number.isInteger(x.anchorDay) && x.anchorDay >= 1 && x.anchorDay <= 31 && isId(x.categoryId) && isText(x.match) && typeof x.active === 'boolean'
+const validSubDismissal = (x: SubscriptionDismissal) =>
+  isId(x.id) && /^[a-z0-9]{3,80}$/.test(x.key) && isText(x.name) && !!x.name.trim() && isAmount(x.amount) &&
+  (x.cycle === 'Monthly' || x.cycle === 'Yearly') && isDate(x.dismissedAt)
 const validDebt = (d: Debt) =>
   isId(d.id) && isText(d.person) && isText(d.match) && isText(d.note) && isDate(d.nextAsk) && Array.isArray(d.events) &&
   d.events.every((e) => isDate(e.date) && isOptionalId(e.txnId) && (e.kind === 'asked' || ((e.kind === 'lent' || e.kind === 'repaid') && isAmount(e.amount))))
@@ -157,6 +161,7 @@ const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K
   txns: { what: 'entry', valid: validTxn },
   payeeAliases: { what: 'payee alias', valid: (x) => isId(x.id) && isText(x.name) && !!x.name.trim() && x.name.trim().toLowerCase() !== 'unknown payee' && isText(x.alias) && !!x.alias.trim() && x.alias.trim().toLowerCase() !== 'unknown payee' && x.name !== x.alias },
   subs: { what: 'subscription', valid: validSub },
+  subDismissals: { what: 'subscription suggestion', valid: validSubDismissal },
   debts: { what: 'debt', valid: validDebt },
   messages: { what: 'message', valid: validMessage },
   categories: { what: 'category', valid: validCategory },
@@ -169,6 +174,7 @@ function validate(o: Record<string, unknown>): BackupData {
   if (!BACKUP_LIST_NAMES.every((name) => Array.isArray(o[name]))) fail('missing records')
   const lists = o as unknown as BackupData
   if (lists.bills.length > MAX_BILLS) fail('too many bills')
+  if (lists.subDismissals.length > MAX_DISMISSALS) fail('too many subscription suggestions')
   for (const name of BACKUP_LIST_NAMES) {
     const { what, valid } = VALIDATORS[name]
     const ids = new Set<string>()

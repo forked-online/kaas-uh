@@ -1,11 +1,16 @@
 import { useState } from 'react'
-import { addDays, dayOf, formatDate, formatMonth, localDate, monthOf, shiftMonth, diffDays } from '../domain/dates'
+import { addCycle, addDays, dayOf, formatDate, formatMonth, localDate, monthOf, shiftMonth, diffDays } from '../domain/dates'
 import { calendarDays, noSpendStreaks } from '../domain/calendar'
 import {
   addDebt, addSubscription, categorySpend, debtLeft, debtLent, deleteDebt, markAsked, monthlyCost, monthTotals, moveReminder, openDebts, paySubscription, recordRepayment,
   removeSubscription, settledDebts, skipSubscription, subscriptionStatus, toggleSubscription,
 } from '../domain/ledger'
 import { formatInr, parseRupees } from '../domain/money'
+import { MONTHLY_PAYMENTS } from '../domain/recurring'
+import {
+  dismissSubscriptionSuggestion, markSubscriptionReview, priceChanges, REVIEW_EVERY_DAYS,
+  subscriptionReview, subscriptionSuggestions, subscriptionWatch, yearlyCost,
+} from '../domain/subscriptions'
 import type { Cycle } from '../domain/types'
 import { shareText } from '../native/files'
 import { useStore } from '../store/AppStore'
@@ -13,10 +18,13 @@ import { Missing } from './moneyScreens'
 import { CategoryGrid, DebtRow, Header, Icon, initials, Segment, SubRow, subscriptionLabel, Tabs, TxnRow } from './parts'
 
 export function SubsScreen() {
-  const { state, go } = useStore()
+  const { state, go, update } = useStore()
   const active = state.subs.filter((x) => x.active)
   const total = active.reduce((a, x) => a + monthlyCost(x), 0)
   const sorted = [...state.subs].sort((a, b) => Number(b.active) - Number(a.active) || a.next.localeCompare(b.next))
+  const watch = subscriptionWatch(state)
+  const shown = watch.suggestions.slice(0, 20)
+  const thin = watch.thin.slice(0, 3)
   return (
     <>
       <div className="scroll navpad">
@@ -26,6 +34,56 @@ export function SubsScreen() {
           <div className="big" style={{ marginBottom: 4 }}>{formatInr(total)}</div>
           <div className="sub">{formatInr(active.reduce((a, x) => a + (x.cycle === 'Yearly' ? x.amount : x.amount * 12), 0))} a year across {active.length} active. Yearly plans are averaged.</div>
         </div>
+        {(watch.missed.length > 0 || watch.priceChanges.length > 0) && (
+          <>
+            <div className="sec"><h3>Needs a look</h3></div>
+            <div className="panel">
+              {watch.missed.map((m) => (
+                <button key={`missed-${m.subscriptionId}`} className="row" onClick={() => go('sub', m.subscriptionId)}>
+                  <span className="m"><div className="t">{m.name}</div><div className="s">No payment seen since {formatDate(m.expected)}</div></span>
+                  <span className="pill due">{m.daysLate} day{m.daysLate === 1 ? '' : 's'} late</span>
+                </button>
+              ))}
+              {watch.priceChanges.map((p) => (
+                <button key={`price-${p.subscriptionId}`} className="row" onClick={() => go('sub', p.subscriptionId)}>
+                  <span className="m"><div className="t">{p.name}</div><div className="s">Price {p.newAmount > p.oldAmount ? 'rose' : 'fell'} on {formatDate(p.date)}</div></span>
+                  <span style={{ textAlign: 'right' }}><div className="a">{formatInr(p.newAmount)}</div><span className="pill warn">was {formatInr(p.oldAmount)}</span></span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {watch.review.due && (
+          <button className="smallbatch" onClick={() => go('subReview')}>
+            <span style={{ flex: 1 }}><b>Still using all of these?</b> {formatInr(watch.review.yearly)} a year across {watch.review.items.length}. Take a look before the next charge.</span>
+            <Icon name="next" size={18} />
+          </button>
+        )}
+        {shown.length > 0 && (
+          <>
+            <div className="sec"><h3>Looks like a subscription</h3></div>
+            {shown.map((x) => (
+              <div className="card" key={x.key}>
+                <b>{x.payee}</b>
+                <p className="sub">{formatInr(x.amount)} {x.cycle.toLowerCase()}, {x.count} charges, last {formatDate(x.lastDate)}. Kaasu has not added it.</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button className="btn" style={{ margin: 0 }} onClick={() => go('addSub', x.key)}>Add it</button>
+                  <button className="btn alt" style={{ margin: 0 }} onClick={() => update((s) => dismissSubscriptionSuggestion(s, x.key), 'Not now')}>Not now</button>
+                </div>
+              </div>
+            ))}
+            {watch.suggestions.length > shown.length && <p className="sub">And {watch.suggestions.length - shown.length} more. They stay here until the pattern changes.</p>}
+          </>
+        )}
+        {thin.length > 0 && (
+          <div className="hint">
+            <b>Too little history to judge:</b> {thin.map((x) => `${x.payee} has ${x.count} charges about ${x.intervalDays} days apart`).join('; ')}.
+            {watch.thin.length > thin.length ? ` And ${watch.thin.length - thin.length} more.` : ''} A monthly suggestion needs {MONTHLY_PAYMENTS} similar charges.
+          </div>
+        )}
+        {watch.suggestions.length === 0 && watch.thin.length === 0 && (
+          <p className="sub">{watch.considered < MONTHLY_PAYMENTS ? 'Kaasu needs a few payments before it can spot a repeat.' : 'No new subscriptions spotted. Kaasu needs three similar charges about a month apart, or two a year apart.'}</p>
+        )}
         {sorted.length ? <div className="panel">{sorted.map((x) => <SubRow key={x.id} sub={x} />)}</div> : <p className="empty">No subscriptions yet. Add one to catch its charges automatically.</p>}
       </div>
       <Tabs />
@@ -38,12 +96,18 @@ export function SubScreen() {
   const sub = state.subs.find((x) => x.id === route.id)
   if (!sub) return <Missing />
   const history = state.txns.filter((t) => t.subscriptionId === sub.id).sort((a, b) => b.date.localeCompare(a.date))
+  const change = priceChanges(state).find((p) => p.subscriptionId === sub.id)
   const [label, tone] = subscriptionLabel(sub)
   return (
     <div className="scroll">
       <Header title={sub.name} />
       <div className="bigamt" style={{ marginTop: 0 }}>{formatInr(sub.amount)}</div>
-      <p className="sub">{sub.cycle}, next charge {formatDate(sub.next)} <span className={`pill ${tone}`}>{label}</span></p>
+      <p className="sub">{sub.cycle}, next charge {formatDate(sub.next)} · {formatInr(yearlyCost(sub))} a year <span className={`pill ${tone}`}>{label}</span></p>
+      {change && (
+        <div className="hint">
+          <b>Price changed from {formatInr(change.oldAmount)} to {formatInr(change.newAmount)}</b> on {formatDate(change.date)}. The old amount stays on that entry.
+        </div>
+      )}
       {subscriptionStatus(sub) === 'late' && (
         <div className="hint">
           <b>No matching message since {formatDate(sub.next)}.</b> It may have gone through another account, or the payment may have failed.
@@ -62,12 +126,19 @@ export function SubScreen() {
 }
 
 export function AddSubScreen() {
-  const { update, back, toast } = useStore()
-  const [name, setName] = useState('')
-  const [amount, setAmount] = useState('')
-  const [cycle, setCycle] = useState<Cycle>('Monthly')
-  const [next, setNext] = useState('')
-  const [match, setMatch] = useState('')
+  const { state, route, update, back, toast } = useStore()
+  const suggestion = route.id ? subscriptionSuggestions(state).find((x) => x.key === route.id) : undefined
+  const today = localDate()
+  const nextOn = (date: string, cycle: Cycle) => {
+    let next = addCycle(date, cycle, dayOf(date))
+    while (next <= today) next = addCycle(next, cycle, dayOf(date))
+    return next
+  }
+  const [name, setName] = useState(suggestion?.payee ?? '')
+  const [amount, setAmount] = useState(suggestion ? (suggestion.amount / 100).toFixed(suggestion.amount % 100 === 0 ? 0 : 2) : '')
+  const [cycle, setCycle] = useState<Cycle>(suggestion?.cycle ?? 'Monthly')
+  const [next, setNext] = useState(suggestion ? nextOn(suggestion.lastDate, suggestion.cycle) : '')
+  const [match, setMatch] = useState(suggestion?.payee ?? '')
   const [categoryId, setCategoryId] = useState<string>('subs')
   const save = () => {
     const paise = parseRupees(amount)
@@ -80,6 +151,7 @@ export function AddSubScreen() {
     <>
       <div className="scroll">
         <Header title="Add subscription" />
+        {suggestion && <div className="hint">Kaasu saw {suggestion.count} charges about {suggestion.intervalDays} days apart. Check the details, then save.</div>}
         <label className="f" htmlFor="sname">Name</label><input className="i" id="sname" value={name} onChange={(e) => setName(e.target.value)} />
         <label className="f" htmlFor="samt">Amount</label><input className="i big tnum" id="samt" inputMode="decimal" value={amount} placeholder="₹0" onChange={(e) => setAmount(e.target.value)} />
         <label className="f">Repeats</label><Segment value={cycle} options={[['Monthly', 'Monthly'], ['Yearly', 'Yearly']]} onChange={setCycle} />
@@ -89,6 +161,38 @@ export function AddSubScreen() {
       </div>
       <div className="dock"><button className="btn" onClick={save}>Save subscription</button></div>
     </>
+  )
+}
+
+export function SubReviewScreen() {
+  const { state, update, back, go } = useStore()
+  const review = subscriptionReview(state)
+  const today = localDate()
+  const done = () => {
+    if (update((s) => markSubscriptionReview(s, today), `Next review ${formatDate(addDays(today, REVIEW_EVERY_DAYS))}`)) back()
+  }
+  return (
+    <div className="scroll">
+      <Header title="Still using these?" />
+      <div className="hero">
+        <div className="lbl">These cost you</div>
+        <div className="big" style={{ marginBottom: 4 }}>{formatInr(review.yearly)}</div>
+        <div className="sub">a year across {review.items.length} active. Kaasu does not cancel anything: open one to pause or remove it.</div>
+      </div>
+      {review.items.length ? (
+        <div className="panel">
+          {review.items.map((item) => (
+            <button key={item.subscriptionId} className="row" onClick={() => go('sub', item.subscriptionId)}>
+              <span className="av">{initials(item.name)}</span>
+              <span className="m"><div className="t">{item.name}</div><div className="s">{item.lastPaid ? `Last paid ${formatDate(item.lastPaid)}` : 'No payment seen yet'}</div></span>
+              <span style={{ textAlign: 'right' }}><div className="a">{formatInr(item.yearly)}</div><span className="sub">a year</span></span>
+            </button>
+          ))}
+        </div>
+      ) : <p className="empty">No active subscriptions.</p>}
+      <p className="sub">A yearly plan shows its own price. A monthly plan is multiplied by 12.</p>
+      <button className="btn" disabled={review.items.length === 0} onClick={done}>Done. Ask again in {REVIEW_EVERY_DAYS} days</button>
+    </div>
   )
 }
 

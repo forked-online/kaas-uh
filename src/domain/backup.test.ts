@@ -31,7 +31,7 @@ describe('backup', () => {
     expect(file).not.toMatch(/Arun|debited/)
     const opened = await openBackup(file, PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...payloadOf(s), payeeAliases: s.payeeAliases, bills: s.bills })
+    expect(opened.data).toEqual({ ...payloadOf(s), payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals })
   })
 
   it.each([
@@ -113,7 +113,7 @@ describe('restore', () => {
 
   it('adds a rule whose name matches an Object prototype key', () => {
     const s = emptyState()
-    const data = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], rules: { constructor: 'food' } as Record<string, string> }
+    const data = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], rules: { constructor: 'food' } as Record<string, string> }
     expect(Object.keys(applyMerge(s, mergePlan(s, data), data).rules)).toEqual(['constructor'])
   })
 

@@ -4,11 +4,11 @@ import { ActivityScreen, AddScreen, BulkScreen, HomeScreen, OnboardScreen, Quick
 import { SmsSetupScreen, SmsStoredScreen, TriageScreen } from './ui/smsScreens'
 import { PayeeScreen } from './ui/payeeScreen'
 import { BillsScreen } from './ui/billsScreen'
-import { AddDebtScreen, AddSubScreen, CalendarScreen, DebtScreen, DebtsScreen, InsightsScreen, SubScreen, SubsScreen } from './ui/trackScreens'
+import { AddDebtScreen, AddSubScreen, CalendarScreen, DebtScreen, DebtsScreen, InsightsScreen, SubReviewScreen, SubScreen, SubsScreen } from './ui/trackScreens'
 
 const SCREENS: Record<Screen, () => React.JSX.Element | null> = {
   onboard: OnboardScreen, home: HomeScreen, review: ReviewScreen, bulk: BulkScreen, activity: ActivityScreen, add: AddScreen, quickAdd: QuickAddScreen, txn: TxnScreen,
-  subs: SubsScreen, sub: SubScreen, addSub: AddSubScreen, debts: DebtsScreen, debt: DebtScreen, addDebt: AddDebtScreen,
+  subs: SubsScreen, sub: SubScreen, addSub: AddSubScreen, subReview: SubReviewScreen, debts: DebtsScreen, debt: DebtScreen, addDebt: AddDebtScreen,
   insights: InsightsScreen, calendar: CalendarScreen, settings: SettingsScreen, export: ExportScreen, import: ImportScreen,
   smsSetup: SmsSetupScreen, triage: TriageScreen, smsStored: SmsStoredScreen,
   payee: PayeeScreen, bills: BillsScreen,
