@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kaasu</string>
+    <string name="title_activity_main">Kaasu</string>
+    <string name="package_name">app.kaasu</string>
+    <string name="custom_url_scheme">app.kaasu</string>
+</resources>
