@@ -1,5 +1,5 @@
 import { addCycle, dayOf, diffDays, localDate, monthOf } from './dates'
-import { parseSms, prettyPayee } from './parser'
+import { cashWithdrawal, parseSms, prettyPayee } from './parser'
 import { isPersonalNumber } from './senders'
 import type {
   AppState, Category, Cycle, Debt, Decision, Direction, InboxMessage, Message, Subscription, Suggestion, Txn,
@@ -112,7 +112,7 @@ const ruleFor = (s: AppState, payee: string) => {
 }
 
 export function suggestDecision(s: AppState, m: Message): Suggestion {
-  if (m.type === 'out' && /\b(withdrawn|withdrawal)\b/i.test(m.body.slice(0, 2000))) return { kind: 'cash' }
+  if (m.type === 'out' && cashWithdrawal(m.body)) return { kind: 'cash' }
   const debt = findDebt(s, m.payee)
   if (m.type === 'in') {
     if (debt) return { kind: 'repaid', debtId: debt.id }
@@ -370,7 +370,7 @@ export function monthTotals(s: AppState, month: string) {
     if (t.type === 'in' && t.categoryId !== 'repay' && t.cashKind !== 'adjustment-in') income += t.amount
     if (t.type === 'out' && t.categoryId !== 'lent' && t.cashKind !== 'withdrawal') spent += t.amount
   }
-  const unlogged = pendingMessages(s).filter((m) => m.type === 'out' && monthOf(localDate(new Date(m.receivedAt))) === month).reduce((sum, m) => sum + m.amount, 0)
+  const unlogged = pendingMessages(s).filter((m) => m.type === 'out' && suggestDecision(s, m).kind !== 'cash' && monthOf(localDate(new Date(m.receivedAt))) === month).reduce((sum, m) => sum + m.amount, 0)
   return { income, spent, unlogged }
 }
 export function categorySpend(s: AppState, categoryId: string, month: string) {

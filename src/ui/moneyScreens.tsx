@@ -59,7 +59,7 @@ export function HomeScreen() {
   const left = income - spent - unlogged
   const base = Math.max(income, spent + unlogged, 1)
   const pending = pendingMessages(state)
-  const out = pending.filter((m) => m.type === 'out').reduce((a, m) => a + m.amount, 0)
+  const out = pending.filter((m) => m.type === 'out' && suggestDecision(state, m).kind !== 'cash').reduce((a, m) => a + m.amount, 0)
   const cameIn = pending.filter((m) => m.type === 'in').reduce((a, m) => a + m.amount, 0)
   const due = openDebts(state).filter((d) => d.nextAsk <= today)
   const soon = state.subs.filter((x) => x.active && x.next <= addDays(today, 10)).sort((a, b) => a.next.localeCompare(b.next)).slice(0, 3)

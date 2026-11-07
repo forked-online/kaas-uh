@@ -74,6 +74,15 @@ function fail(what: string): never {
   throw new Error(`This backup has invalid data: ${what}`)
 }
 
+function checkCashBalance(txns: readonly Txn[]) {
+  let balance = 0
+  for (const t of txns) {
+    if (t.cashKind === 'withdrawal' || t.cashKind === 'adjustment-in') balance += t.amount
+    if (t.cashKind === 'spend' || t.cashKind === 'adjustment-out') balance -= t.amount
+    if (!Number.isSafeInteger(balance)) fail('cash balance')
+  }
+}
+
 /** Runs an older payload through the same migrations as stored rows. `validate` still checks the result. */
 function upgrade(payload: Record<string, unknown>, schema: number, migrations: readonly Migration[]): Record<string, unknown> {
   const rows: Row[] = [versionRow(schema)]
@@ -153,6 +162,7 @@ function validate(o: Record<string, unknown>): BackupData {
   const debts = new Set(lists.debts.map((d) => d.id))
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
+  checkCashBalance(lists.txns)
   const refunded = new Map<string, number>()
   for (const t of lists.txns) {
     if (!t.refundOf) continue
@@ -233,6 +243,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     const { refundOf: _refundOf, ...unlinked } = t
     return unlinked
   })
+  checkCashBalance([...s.txns, ...txns])
   return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts } as unknown as MergePlan
 }
 
@@ -253,9 +264,10 @@ export const applyMerge = (s: AppState, p: MergePlan, d: BackupData): AppState =
  * The next scan looks back 30 days, so recent messages newer than the backup come back. It still only reads approved
  * senders from the chosen start point, and reads nothing on a phone with no consent, because settings aren't replaced.
  */
-export const applyReplace = (s: AppState, d: BackupData): AppState => ({
-  ...s, ...d, settings: { ...s.settings, lastScanMs: 0 },
-})
+export const applyReplace = (s: AppState, d: BackupData): AppState => {
+  checkCashBalance(d.txns)
+  return { ...s, ...d, settings: { ...s.settings, lastScanMs: 0 } }
+}
 
 const csvCell = (value: string | number) => {
   let text = String(value)

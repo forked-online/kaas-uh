@@ -2,7 +2,7 @@
 
 ## Not verified
 
-- **Cash wallet browser and phone.** The dev server started, but Playwright refused to start because its browser profile was already in use; no cash screen flow was exercised. Schema 3 migration on real SQLite and the Android UI remain unverified; make a fresh backup before phone testing.
+- **Cash wallet phone.** The coordinator reports Sonnet exercised the cash browser flow; this worker did not independently witness it. Schema 3 migration on real SQLite and the Android UI remain unverified; make a fresh backup before phone testing.
 - **ATM formats.** Cash withdrawal recognition uses invented examples only; masked real ATM formats have not been supplied or verified. Withdrawal suggestions are heuristic and require confirmation.
 - **Real phone.** Agent testing used an Android 15 `google_apis` emulator. The user has run a partial test on their phone and reported no breakage so far. OEM battery savers and the other points below remain unconfirmed.
 - **Restricted settings flow.** The test installed via `adb`, which does not trigger Android's sideload block. The user reports the block appeared on their phone and they overrode it in Settings. Whether Kaasu's on-screen steps were followed or accurate is unconfirmed.
