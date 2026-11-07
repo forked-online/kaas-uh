@@ -1,5 +1,5 @@
 import { categoryOf } from './ledger'
-import { validAliases } from './payees'
+import { MAX_PAYEE_ALIASES, validAliases } from './payees'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
@@ -215,9 +215,25 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
   const added = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
   )
-  checkAliases([...s.payeeAliases, ...(added.payeeAliases as PayeeAlias[])])
+  const parents = new Map(s.payeeAliases.map((a) => [a.alias, a.name]))
+  const aliases: PayeeAlias[] = []
+  for (const a of fresh(s.payeeAliases, d.payeeAliases)) {
+    let current: string | undefined = a.name
+    const seen = new Set<string>()
+    while (current !== undefined && current !== a.alias && !seen.has(current)) {
+      seen.add(current)
+      current = parents.get(current)
+    }
+    if (parents.size >= MAX_PAYEE_ALIASES || parents.has(a.alias) || current !== undefined) {
+      conflicts++
+      continue
+    }
+    parents.set(a.alias, a.name)
+    aliases.push(a)
+  }
+  added.payeeAliases = aliases
   const ids = new Set(s.messages.map((m) => m.id))
   const byRef = new Map(s.messages.flatMap((m) => (m.ref ? [[m.ref, m] as const] : [])))
   const byContent = new Map(s.messages.map((m) => [`${m.receivedAt}:${m.body}`, m]))

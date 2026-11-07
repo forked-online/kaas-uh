@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createBackup, mergePlan, openBackup } from './backup'
-import { emptyState, suggestDecision } from './ledger'
+import { applyMerge, createBackup, mergePlan, openBackup } from './backup'
+import { emptyState, monthTotals, suggestDecision } from './ledger'
 import { mergePayee, payeeHistory, savePayeeRule, unmergePayee } from './payees'
 
 describe('payee history', () => {
@@ -40,7 +40,9 @@ describe('payee history', () => {
   })
 
   it('creates a rule understood by message suggestions', () => {
-    const state = savePayeeRule(emptyState(), 'Invented Shop', 'food')
+    const initial = emptyState()
+    initial.txns = [{ id: 'a', type: 'out', amount: 100, categoryId: 'food', payee: 'Invented Shop', note: '', date: '2026-01-01', source: 'manual' }]
+    const state = savePayeeRule(initial, 'Invented Shop', 'food')
     expect(suggestDecision(state, { id: 'x', nativeId: 'x', from: 'BANK', body: '', receivedAt: 1, status: 'pending', amount: 100, type: 'out', ref: null, account: null, payee: 'Invented Shop' })).toMatchObject({ categoryId: 'food', fromRule: true })
   })
 
@@ -50,16 +52,16 @@ describe('payee history', () => {
       { id: 'a', type: 'out', amount: 100, categoryId: 'cash-transfer', payee: 'Shop', note: '', date: '2026-01-01', source: 'manual', cashKind: 'withdrawal' },
       { id: 'b', type: 'in', amount: 200, categoryId: 'cash-adjustment', payee: 'Shop', note: '', date: '2026-01-01', source: 'manual', cashKind: 'adjustment-in' },
     ]
-    expect(payeeHistory(state, 'Shop')).toMatchObject({ spent: 0, received: 0, count: 2 })
+    expect(payeeHistory(state, 'Shop')).toMatchObject({ spent: 0, received: 0, count: 0, entries: state.txns })
   })
 
-  it('rejects ambiguous aliases when restoring or merging backups', async () => {
+  it('rejects ambiguous backup aliases but skips a conflicting merge', async () => {
     const state = emptyState()
     state.payeeAliases = [{ id: 'a', name: 'Shop', alias: 'Other' }, { id: 'b', name: 'Third', alias: 'Other' }]
     await expect(openBackup(await createBackup(state, 'invented password', '2026-01-01'), 'invented password')).rejects.toThrow('payee alias')
     const local = { ...emptyState(), payeeAliases: [state.payeeAliases[0]!] }
     const imported = { ...emptyState(), payeeAliases: [state.payeeAliases[1]!] }
-    expect(() => mergePlan(local, imported)).toThrow('payee alias')
+    expect(mergePlan(local, imported)).toMatchObject({ payeeAliases: [], conflicts: 1 })
   })
 
   it('merges two groups and reverses the group merge without losing either group', () => {
@@ -86,7 +88,7 @@ describe('payee history', () => {
     const state = emptyState()
     expect(() => mergePayee(state, 'A', 'x'.repeat(501))).toThrow()
     state.payeeAliases = Array.from({ length: 500 }, (_, i) => ({ id: String(i), name: 'A', alias: `alias${i}` }))
-    expect(() => mergePayee(state, 'A', 'B')).toThrow()
+    expect(() => mergePayee(state, 'A', 'B')).toThrow('at most 500 payee names')
   })
 
   it('nets linked refunds against the purchase month and category', () => {
@@ -99,6 +101,7 @@ describe('payee history', () => {
     state.txns[1]!.payee = 'Other Shop Name'
     expect(payeeHistory(state, 'Shop').spent).toBe(700)
     expect(payeeHistory(state, 'Other Shop Name').received).toBe(0)
+    expect(payeeHistory(state, 'Other Shop Name').count).toBe(0)
   })
 
   it('round-trips group links and rejects cyclic or oversized backup aliases', async () => {
@@ -119,5 +122,55 @@ describe('payee history', () => {
       ...[Number.MAX_SAFE_INTEGER, 1].map((amount, i) => ({ id: `r${i}`, type: 'in' as const, amount, categoryId: 'refund', payee: 'Elsewhere', note: '', date: '2026-01-02', source: 'manual' as const, refundOf: 'other' })),
     ]
     expect(payeeHistory(state, 'Shop')).toMatchObject({ spent: 100, overflow: false })
+  })
+
+  it.each([
+    ['duplicate', [{ id: 'local', name: 'A', alias: 'B' }], { id: 'remote', name: 'A', alias: 'B' }],
+    ['reverse', [{ id: 'local', name: 'A', alias: 'B' }], { id: 'remote', name: 'B', alias: 'A' }],
+    ['cycle', [{ id: 'one', name: 'A', alias: 'B' }, { id: 'two', name: 'B', alias: 'C' }], { id: 'remote', name: 'C', alias: 'A' }],
+    ['limit', Array.from({ length: 500 }, (_, i) => ({ id: `id${i}`, name: 'A', alias: `alias${i}` })), { id: 'remote', name: 'A', alias: 'extra' }],
+  ])('skips a conflicting %s alias but imports other data', (_kind, localAliases, incomingAlias) => {
+    const local = { ...emptyState(), payeeAliases: localAliases }
+    const imported = { ...emptyState(), payeeAliases: [incomingAlias], debts: [{ id: 'debt', person: 'Invented Person', match: 'invented', note: '', nextAsk: '2026-01-01', events: [] }], txns: [{ id: 'entry', type: 'out' as const, amount: 100, categoryId: 'food', payee: 'A', note: '', date: '2026-01-01', source: 'manual' as const }] }
+    const plan = mergePlan(local, imported)
+    expect(plan.conflicts).toBe(1)
+    const merged = applyMerge(local, plan, imported)
+    expect(merged.payeeAliases).toEqual(localAliases)
+    expect(merged.txns).toEqual(imported.txns)
+    expect(merged.debts).toEqual(imported.debts)
+  })
+
+  it('validates a rule category against payee direction', () => {
+    const state = emptyState()
+    state.txns = [{ id: 'a', type: 'out', amount: 1, categoryId: 'food', payee: 'Shop', note: '', date: '2026-01-01', source: 'manual' }]
+    expect(() => savePayeeRule(state, 'Shop', 'sal')).toThrow()
+    expect(savePayeeRule(state, 'Shop', 'food').rules.shop).toBe('food')
+    state.txns[0]!.type = 'in'
+    expect(() => savePayeeRule(state, 'Shop', 'food')).toThrow()
+    expect(savePayeeRule(state, 'Shop', 'sal').rules.shop).toBe('sal')
+  })
+
+  it('keeps digits and prefers the most specific rule', () => {
+    const s = emptyState()
+    s.rules = { cafe: 'food' }
+    s.txns = [{ id: 'a', type: 'out', amount: 1, categoryId: 'groc', payee: 'Cafe 99', note: '', date: '2026-01-01', source: 'manual' }]
+    const state = savePayeeRule(s, 'Cafe 99', 'groc')
+    expect(state.rules.cafe99).toBe('groc')
+    expect(suggestDecision(state, { id: 'x', nativeId: 'x', from: 'BANK', body: '', receivedAt: 1, status: 'pending', amount: 1, type: 'out', ref: null, account: null, payee: 'Cafe 99' })).toMatchObject({ categoryId: 'groc' })
+    const onlySpecific = { ...state, rules: { cafe99: 'groc' } }
+    expect(suggestDecision(onlySpecific, { id: 'x', nativeId: 'x', from: 'BANK', body: '', receivedAt: 1, status: 'pending', amount: 1, type: 'out', ref: null, account: null, payee: 'Cafe Coffee Day' })).toMatchObject({ categoryId: null, fromRule: false })
+  })
+
+  it('agrees with monthly totals for cash and counts only contributing entries', () => {
+    const state = emptyState()
+    state.txns = [
+      { id: 'w', type: 'out', amount: 100, categoryId: 'cash-transfer', payee: 'Cash', note: '', date: '2026-01-01', source: 'manual', cashKind: 'withdrawal' },
+      { id: 'a', type: 'out', amount: 20, categoryId: 'cash-adjustment', payee: 'Cash', note: '', date: '2026-01-02', source: 'manual', cashKind: 'adjustment-out' },
+      { id: 'i', type: 'in', amount: 30, categoryId: 'cash-adjustment', payee: 'Cash', note: '', date: '2026-01-03', source: 'manual', cashKind: 'adjustment-in' },
+    ]
+    const history = payeeHistory(state, 'Cash')
+    expect(history.spent).toBe(monthTotals(state, '2026-01').spent)
+    expect(history.count).toBe(1)
+    expect(history.entries).toHaveLength(3)
   })
 })

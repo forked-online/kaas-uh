@@ -2,7 +2,7 @@
 
 ## Not verified
 
-- **Payee pages phone and review (#4).** The entry, merge, reversal and rule controls were exercised with invented data in an isolated browser; schema 4 migration on real SQLite and Android UI remain unverified. Sonnet review is pending. Back up before phone testing.
+- **Payee pages phone and review (#4).** The entry, merge, reversal and rule controls were exercised with invented data in an isolated browser; schema 4 migration on real SQLite and Android UI remain unverified. Sonnet requested changes and the fixes need re-review. Back up before phone testing.
 - **Payee backup bounds (#4).** Alias storage permits at most 500 links and 500 characters per name; backups whose combined entry amounts exceed JavaScript's safe integer limit are rejected even if no individual payee would overflow. A legacy local history whose payee totals overflow shows an error instead of inaccurate amounts.
 - **Cash wallet phone.** The coordinator reports Sonnet exercised the cash browser flow; this worker did not independently witness it. Schema 3 migration on real SQLite and the Android UI remain unverified; make a fresh backup before phone testing.
 - **ATM formats.** Cash withdrawal recognition uses invented examples only; masked real ATM formats have not been supplied or verified. Withdrawal suggestions are heuristic and require confirmation.

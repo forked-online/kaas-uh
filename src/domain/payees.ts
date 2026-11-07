@@ -1,4 +1,3 @@
-import { prettyPayee } from './parser'
 import type { AppState, PayeeAlias } from './types'
 
 export const MAX_PAYEE_ALIASES = 500
@@ -24,8 +23,9 @@ export function validAliases(aliases: readonly PayeeAlias[]) {
 }
 
 export function savePayeeRule(state: AppState, name: string, category: string): AppState {
-  const key = prettyPayee(name).replace(/@.*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
-  if (unknown(name) || key.length < 3 || key.length > 80 || !/[a-z]/.test(key) || !state.categories.some((c) => c.id === category)) throw new Error('Choose a valid payee and category')
+  const key = name.replace(/@.*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const direction = payeeHistory(state, name).entries.some((t) => t.type === 'out') ? 'out' : 'in'
+  if (unknown(name) || key.length < 3 || key.length > 80 || !/[a-z]/.test(key) || !state.categories.some((c) => c.id === category && c.kind === direction)) throw new Error('Choose a valid payee and category')
   return { ...state, rules: { ...state.rules, [key]: category } }
 }
 
@@ -38,19 +38,19 @@ function root(parents: Map<string, string>, name: string) {
   }
   return name
 }
-export const canonicalPayee = (state: AppState, name: string) => root(new Map(state.payeeAliases.map((a) => [a.alias, a.name])), name)
+export const canonicalPayee = (state: AppState, name: string, parents = new Map(state.payeeAliases.map((a) => [a.alias, a.name]))) => root(parents, name)
 
 export function mergePayee(state: AppState, name: string, alias: string): AppState {
   const target = canonicalPayee(state, name)
   const source = canonicalPayee(state, alias)
+  if (state.payeeAliases.length >= MAX_PAYEE_ALIASES) throw new Error('You can merge at most 500 payee names')
   const payeeAliases = [...state.payeeAliases, { id: crypto.randomUUID(), name: target, alias: source }]
   if (target === source || !validAliases(payeeAliases)) throw new Error('Choose a valid payee group')
   return { ...state, payeeAliases }
 }
 export const unmergePayee = (state: AppState, alias: string): AppState => ({ ...state, payeeAliases: state.payeeAliases.filter((a) => a.alias !== alias) })
 
-export function payeeHistory(state: AppState, name: string) {
-  const parents = new Map(state.payeeAliases.map((a) => [a.alias, a.name]))
+export function payeeHistory(state: AppState, name: string, parents = new Map(state.payeeAliases.map((a) => [a.alias, a.name]))) {
   const target = root(parents, name)
   const entries = unknown(name) ? [] : state.txns.filter((t) => !unknown(t.payee) && root(parents, t.payee) === target)
   let spent = 0, received = 0, lent = 0, repaid = 0
@@ -60,6 +60,7 @@ export function payeeHistory(state: AppState, name: string) {
     return a + b
   }
   let spendingCount = 0
+  let count = 0
   const monthly = new Map<string, number>()
   const mix = new Map<string, number>()
   const byId = new Map(state.txns.map((t) => [t.id, t]))
@@ -67,7 +68,9 @@ export function payeeHistory(state: AppState, name: string) {
   const purchaseIds = new Set(entries.map((t) => t.id))
   for (const t of state.txns) if (t.refundOf && purchaseIds.has(t.refundOf)) refunds.set(t.refundOf, add(refunds.get(t.refundOf) ?? 0, t.amount))
   for (const t of entries) {
-    if (t.cashKind && t.cashKind !== 'spend') continue
+    if (t.cashKind === 'withdrawal' || t.cashKind === 'adjustment-in') continue
+    if (t.refundOf && byId.has(t.refundOf) && !purchaseIds.has(t.refundOf)) continue
+    count++
     if (t.refundOf && byId.has(t.refundOf)) continue
     if (t.categoryId === 'lent') lent = add(lent, t.amount)
     else if (t.categoryId === 'repay') repaid = add(repaid, t.amount)
@@ -81,7 +84,7 @@ export function payeeHistory(state: AppState, name: string) {
     }
     else received = add(received, t.amount)
   }
-  return { entries, count: entries.length, spent, received, lent, repaid, overflow, average: spendingCount ? Math.round(spent / spendingCount) : 0,
+  return { entries, count, spent, received, lent, repaid, overflow, average: spendingCount ? Math.round(spent / spendingCount) : 0,
     last: entries.map((t) => t.date).sort().at(-1), months: [...monthly].sort(([a], [b]) => a.localeCompare(b)).map(([month, value]) => ({ month, spent: value })),
     categories: [...mix].map(([id, amount]) => ({ id, amount })) }
 }
