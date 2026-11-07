@@ -1,6 +1,6 @@
 # Kaasu V2 plan
 
-Status: proposal awaiting the user's review. Do not start production code until approved.
+Status: proposal awaiting the user's answers in `V2-QUESTIONS.md`. Do not start production code until approved.
 Prototypes: `prototype/kaasu-v2-overview.html` and `prototype/kaasu-v2-prototype.html`. V1 baseline: `STATUS.md` and `KNOWN-GAPS.md`.
 
 ## Promise
@@ -22,6 +22,8 @@ flowchart LR
   F[E0 Foundation] --> C[E1 Instant Capture]
   F --> T[E2 Teach Kaasu]
   F --> V[E11 Vault]
+  F --> X[E12 Control Center]
+  X --> C
   F --> A[E4 Accounts]
   T --> R[E3 Truth Check]
   A --> R
@@ -37,9 +39,9 @@ flowchart LR
 
 | Release | Epics | Outcome |
 |---|---|---|
-| 1.1 | E0, E2 | Solid on real SMS, and everything is editable |
-| 2.0 | E1, E4, E3, E11 | Captures instantly, reconciles, and is locked down |
-| 2.1 | E5, E9 | Events, friends and widgets |
+| 1.1 | E0, E2, E12 part 1 | Solid on real SMS, you decide what gets read, and everything is editable |
+| 2.0 | E1, E4, E3, E11, E12 part 2 | Captures instantly, reconciles, is locked down, and offers presets |
+| 2.1 | E5, E9, E12 part 3 | Events, friends, widgets, rules and undo |
 | 2.2 | E6, E7, E8, E10 | Forecasting, questions, goals and stories |
 
 Recommendation: if the user wants Events & Friends sooner, move E5 to 2.0. It only needs E0.
@@ -140,16 +142,25 @@ Requested by the user on 2026-11-07. Headline feature.
 - **Risks:** encryption mistakes can lose data, so test migration thoroughly and require a backup first. Folder backups rely on the user's own sync app.
 - **Done when:** the database file is unreadable off-device, and upgrade, lock-out and restore are all tested on a device.
 
+### E12 Control Center
+
+Requested by the user on 2026-11-07, after V1 read their SMS as soon as permission was granted. Options and trade-offs: `research/v2-control-brainstorm.md`.
+
+- **Experience:** nothing happens to your data or attention without a rule you chose. Pick a preset on first run, see what would change before it applies, and undo it later.
+- **Part 1, SMS intake (1.1):** no reading until you choose a start point, a dry-run preview by sender, sender approval, native filtering, a counts-only activity log, pause, deleting stored messages, and backlog triage.
+- **Part 2 (2.0):** presets, message-text retention, when Kaasu asks, notification and lock-screen settings.
+- **Part 3 (2.1 onward):** rule builder, per-payee autopilot, undo history and trash, Home layout and feature switches, money rules such as month start day.
+- **Build:** `SmsInboxPlugin` gains sender and date filters. Add a settings model with migrations, and include the settings in backups.
+- **Risks:** Android's `READ_SMS` can't be limited per sender, so this is Kaasu limiting itself and copy must say so. Strict settings can miss real payments. Each setting adds states to test.
+- **Done when:** in a device test with OTP, personal and excluded-sender messages, excluded text never reaches JavaScript, nothing is read before consent, and a preview's counts match what gets added.
+
 ## Not planned
 
 Cloud sync, cloud AI, bank linking, payments from inside the app, and iPhone. They break the offline promise or the SMS core. iPhone's SMS limit is from memory and unverified.
 
 ## Open decisions
 
-1. Which release gets Events & Friends.
-2. The three accounting choices in E5.
-3. Whether lock-screen notifications show amounts by default. Recommended: amount shown, with a setting to hide it.
-4. Scope cut if time is limited. Recommended first cuts: E10, then E8.
+All tracked in `V2-QUESTIONS.md`.
 
 ## Evidence
 

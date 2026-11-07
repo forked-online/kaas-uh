@@ -74,6 +74,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;p
 <div>
   <article class="epic"><h3>Foundation</h3><div><p>Fixes from your phone test, editing for everything, and safe upgrades from V1 data.</p></div><div class="rel">1.1</div></article>
   <article class="epic"><h3>Teach Kaasu</h3><div><p>When a message is misread, tap the amount and payee once. Kaasu learns that format and re-checks older messages.</p><p class="m">Plus sender controls, so you decide which numbers count as banks.</p></div><div class="rel">1.1</div></article>
+  <article class="epic"><h3>Control Center</h3><div><p>Nothing is read until you choose. Preview by sender, approve who counts, and see what Kaasu read. Later: presets, rules, autopilot, undo and your own layout.</p><p class="m">Added after your V1 test. Android can't limit SMS permission by sender, so this is Kaasu limiting itself. Not in the prototype yet.</p></div><div class="rel">1.1 onward</div></article>
   <article class="epic"><h3>Instant Capture</h3><div><p>Pay, and your lock screen asks what it was for. One tap and it's logged, without opening the app.</p><p class="m">Must be proven on your phone first, because battery savers can delay it.</p></div><div class="rel">2.0</div></article>
   <article class="epic"><h3>Accounts</h3><div><p>Banks, cards and cash with a net worth view. Transfers to yourself and card bills never count as spending.</p></div><div class="rel">2.0</div></article>
   <article class="epic"><h3>Truth Check</h3><div><p>Compare the balance in your bank's SMS with Kaasu's number, then find what explains any gap.</p><p class="m">Depends on your banks including balances in their messages.</p></div><div class="rel">2.0</div></article>
@@ -88,7 +89,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;p
 
 <h2 class="part">How it would ship</h2>
 <div class="steps">
-  <div class="step"><b>1.1</b><p>Solid on your real messages, and everything is editable.</p></div>
+  <div class="step"><b>1.1</b><p>Solid on your real messages, you decide what gets read, and everything is editable.</p></div>
   <div class="step"><b>2.0</b><p>Captures instantly, reconciles, and is locked down.</p></div>
   <div class="step"><b>2.1</b><p>Events, friends and widgets.</p></div>
   <div class="step"><b>2.2</b><p>Forecasts, questions, goals and stories.</p></div>
@@ -111,6 +112,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;p
 </table></div>
 
 <h2 class="part">Decisions I need from you</h2>
+<p class="lead">The full list of questions is in docs/agent-context/V2-QUESTIONS.md. These are some of the main ones.</p>
 <div class="ask"><b>When should Events and Friends ship?</b><p><em>My pick: 2.1.</em> Capture and accuracy come first, so events fill up on their own. It can move to 2.0 if it matters most to you.</p></div>
 <div class="ask"><b>You pay ₹6,000 for 4 people. What counts as your spending?</b><p><em>My pick: ₹1,500, your share.</em> The other ₹4,500 becomes money owed to you.</p></div>
 <div class="ask"><b>A friend pays and you owe a share. When does it count?</b><p><em>My pick: immediately.</em> The spend happened then, even if you pay them back later.</p></div>

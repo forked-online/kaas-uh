@@ -1,7 +1,7 @@
 # Status
 
-**Now:** Milestones 1-6 of `PLAN.md` merged to local `main`, not pushed. V2 planning is on `feature/v2-planning`. Tested on an Android 15 emulator, not yet on a real phone.
-**Next:** user installs the release APK and works through `KNOWN-GAPS.md`, and reviews the V2 proposal in `V2-PLAN.md`. V2 production code waits for approval.
+**Now:** Milestones 1-6 of `PLAN.md` merged to local `main`, not pushed. V2 planning continues on `feature/v2-control-center`. Tested on an Android 15 emulator, not yet on a real phone.
+**Next:** a new session goes through `V2-QUESTIONS.md` with the user. V2 production code waits for approval. Resume steps: `README.md`.
 
 - V1 prototype: `prototype/kaasu-prototype.html`, https://app.superset.sh/page/kaasu-budget-tracker-prototype-7j2wow
 - V2 overview: `prototype/kaasu-v2-overview.html`, https://app.superset.sh/page/kaasu-v2-plan-q2gckz
@@ -16,7 +16,7 @@
 
 ## Open decisions
 
-- Backup nudge: built as monthly, on the assumption the user accepted the proposal.
+All in `V2-QUESTIONS.md`, including the backup schedule.
 
 ## Decisions
 
@@ -40,3 +40,4 @@
 - 2026-11-07: First prototype built and published. Core flows driven in a browser with no page errors.
 - 2026-11-07: Full app built. Sonnet subagents reviewed Epic 2, Epics 3-5, and Epic 6 with the fixes. `scripts/e2e-device.mjs` drives the APK on an emulator.
 - 2026-11-07: V1 merged to local `main`. V2 epics and prototypes drafted, with Events and Friends added at the user's request.
+- 2026-11-07: User reported V1 reads SMS immediately after permission is granted, during their phone test. Code confirms an automatic 30-day scan of all senders. Added E12 Control Center, the brainstorm and the question list. Rest of the user's phone test results not yet received.

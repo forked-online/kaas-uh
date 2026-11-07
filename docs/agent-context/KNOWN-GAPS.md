@@ -9,6 +9,10 @@
 - **Tapping a notification** to open the right screen, especially from a cold start.
 - **Completing a share** to Drive, Files or email. Only opening and cancelling the share sheet was tested.
 
+## Reported by the user
+
+- **No control over SMS reading.** Granting permission immediately reads every inbox message from the last 30 days, from all senders, with no preview. Non-payment messages are parsed and dropped, but reach JavaScript memory first. Planned fix: E12 part 1 in `V2-PLAN.md`. The user described it as the entire SMS, so check against what they saw.
+
 ## Accepted limits
 
 - Reminders are inexact, so they may arrive up to about an hour after 9am. Exact alarms would send the user to a system settings page.
