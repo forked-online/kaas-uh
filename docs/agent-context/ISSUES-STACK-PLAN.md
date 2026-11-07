@@ -79,7 +79,7 @@ The user's instructions on 2026-11-07, given before going to sleep:
 4. Write the final report and combined phone checklist to `docs/agent-context/STATUS.md`, committed and pushed, so it can be read after the machine is off.
 5. Only when all of that is finished, shut the computer down. The user asked for this explicitly, because it otherwise runs 24/7. The shutdown is the last action.
 
-Implementation runs in OpenCode through Orca, on `gpt-6.1-terra` at medium effort. Check that the worker's screen shows `medium`. Review stays with Sonnet subagents. If the stack can't be finished, record the blocker, and still push what is complete. Then shut down only if nothing further can progress without the user.
+Implementation runs in OpenCode through Orca, on `opencode-go/deepseek-v4.1-flash` at max reasoning, as the user asked on 2026-11-07 after the OpenAI limit stopped `gpt-6.1-terra`. Check that the worker's screen shows `max`. The orchestrator reviews each PR itself. Sonnet reviewed PRs 1 to 6 up to that point. If the stack can't be finished, record the blocker, and still push what is complete. Then shut down only if nothing further can progress without the user.
 
 ## GitHub mechanics
 
