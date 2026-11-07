@@ -3,7 +3,7 @@ import { formatDate, localDate } from '../domain/dates'
 import {
   confirmIntake, deleteStoredMessages, ignoreBefore, knownNames, LONG_QUEUE, mergeListed, newlyApproved, previewIntake, previewStillHolds, pendingBefore, senderChoices, startPoint, storedBefore, storedBySender, type IntakePreview, type SenderChoice,
 } from '../domain/intake'
-import { pendingMessages } from '../domain/ledger'
+import { pendingMessages, suggestDecision } from '../domain/ledger'
 import { formatInr } from '../domain/money'
 import { MAX_SENDERS, senderFilter } from '../domain/senders'
 import type { InboxMessage, SenderCount } from '../domain/types'
@@ -252,7 +252,7 @@ export function TriageScreen() {
     )
   }
   const before = date ? pendingBefore(state, dayStart(date)) : []
-  const out = pending.filter((m) => m.type === 'out').length
+  const out = pending.filter((m) => m.type === 'out' && suggestDecision(state, m).kind !== 'cash').length
   return (
     <div className="scroll">
       <Header title="Payments waiting" />

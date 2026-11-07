@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { addCycle, formatDate, formatMonth, localDate, monthOf } from '../domain/dates'
 import { LONG_QUEUE, smsStatus } from '../domain/intake'
 import {
-  addManualTxn, categoryOf, debtLeft, deleteTxn, ignoreMessage, linkRefund, logBatch, logMessage, monthTotals, openDebts, pendingMessages, refundCandidates, suggestDecision, updateTxn,
+  addCashTxn, addManualTxn, cashBalance, categoryOf, debtLeft, deleteTxn, ignoreMessage, linkRefund, logBatch, logMessage, monthTotals, openDebts, pendingMessages, refundCandidates, suggestDecision, updateTxn,
 } from '../domain/ledger'
 import { addDays } from '../domain/dates'
 import { formatInr, parseRupees } from '../domain/money'
@@ -59,11 +59,13 @@ export function HomeScreen() {
   const left = income - spent - unlogged
   const base = Math.max(income, spent + unlogged, 1)
   const pending = pendingMessages(state)
-  const out = pending.filter((m) => m.type === 'out').reduce((a, m) => a + m.amount, 0)
+  const out = pending.filter((m) => m.type === 'out' && suggestDecision(state, m).kind !== 'cash').reduce((a, m) => a + m.amount, 0)
   const cameIn = pending.filter((m) => m.type === 'in').reduce((a, m) => a + m.amount, 0)
   const due = openDebts(state).filter((d) => d.nextAsk <= today)
   const soon = state.subs.filter((x) => x.active && x.next <= addDays(today, 10)).sort((a, b) => a.next.localeCompare(b.next)).slice(0, 3)
   const recent = stateTxnsByDate(state).slice(0, 4)
+  const cash = cashBalance(state)
+  const lastCash = state.txns.filter((t) => t.cashKind).map((t) => t.date).sort().at(-1)
   const status = smsStatus(state)
   const newSenders = status === 'on' ? state.settings.pendingSenders.length : 0
   return (
@@ -80,6 +82,7 @@ export function HomeScreen() {
           </div>
           <div className="legend"><div><b>{formatInr(income)}</b>Income</div><div><b>{formatInr(spent)}</b>Spent</div><div><b>{formatInr(unlogged)}</b>Unlogged</div></div>
         </div>
+        <div className="card"><b>Cash balance: {cash < 0 ? '−' : ''}{formatInr(Math.abs(cash))}</b><p className="sub">{cash > 0 && lastCash && lastCash <= addDays(today, -30) ? 'What did this cash buy? Add spending or an adjustment.' : 'Add cash spending or an adjustment with Add entry.'}</p><button className="btn alt" onClick={() => go('add')}>Add entry</button></div>
         {status === 'off' && (
           <button className="alert off" onClick={() => go('settings')}><span className="m"><b>SMS tracking is off</b><span>Forgotten payments will be missed</span></span><Icon name="next" /></button>
         )}
@@ -115,7 +118,7 @@ const Section = ({ title, action, onAction }: { title: string; action?: string; 
   <div className="sec"><h3>{title}</h3>{action && <button onClick={onAction}>{action}</button>}</div>
 )
 
-type Purpose = 'expense' | 'income' | 'subscription' | 'lent' | 'repaid'
+type Purpose = 'expense' | 'income' | 'subscription' | 'lent' | 'repaid' | 'cash'
 
 export function ReviewScreen() {
   const { state } = useStore()
@@ -153,14 +156,15 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const [askOn, setAskOn] = useState(addDays(localDate(), 14))
   const subscription = state.subs.find((x) => 'subscriptionId' in suggestion && x.id === suggestion.subscriptionId)
   const picked = state.debts.find((d) => d.id === debtId)
-  const small = pendingMessages(state).filter((x) => x.type === 'out' && x.amount <= SMALL_PAYMENT).length
+  const small = pendingMessages(state).filter((x) => x.type === 'out' && x.amount <= SMALL_PAYMENT && suggestDecision(state, x).kind !== 'cash').length
   const refundSuggestions = purpose === 'income' && categoryId === 'refund' ? refundCandidates(state, { id: '', type: 'in', amount: m.amount, categoryId: 'refund', payee: name, note: '', date: localDate(new Date(m.receivedAt)), source: 'sms' }) : []
 
   const options: [Purpose, string][] = isOut
-    ? [['expense', 'Expense'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
+    ? [['expense', 'Expense'], ['cash', 'Move to cash'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
     : [['income', 'Income'], ...(debts.length ? ([['repaid', 'Debt repaid']] as [Purpose, string][]) : [])]
 
   const decision = (): Decision | null => {
+    if (purpose === 'cash') return { kind: 'cash', note }
     if (purpose === 'expense' || purpose === 'income') return categoryId ? { kind: purpose, categoryId, note, remember } : null
     if (purpose === 'subscription') return subscription ? { kind: 'subscription', subscriptionId: subscription.id, note } : null
     if (purpose === 'repaid') return debtId ? { kind: 'repaid', debtId, note } : null
@@ -190,6 +194,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
         <div className="sub">{isOut ? 'to' : 'from'} <b>{name}</b>{m.account ? `, account ${m.account}` : ''}</div>
         <label className="f">This was</label>
         <Segment value={purpose} options={options} onChange={setPurpose} />
+        {purpose === 'cash' && <div className="hint">This adds to cash and does not count as spending.</div>}
         {(purpose === 'expense' || purpose === 'income') && (
           <>
             <label className="f">Category{'fromRule' in suggestion && suggestion.fromRule ? ', from your saved rule' : ''}</label>
@@ -244,7 +249,7 @@ export const ALL_PAYMENTS = 'all'
 export function BulkScreen() {
   const { state, route, update, back, tab } = useStore()
   const everything = route.id === ALL_PAYMENTS
-  const candidates = pendingMessages(state).filter((m) => m.type === 'out' && (everything || m.amount <= SMALL_PAYMENT))
+  const candidates = pendingMessages(state).filter((m) => m.type === 'out' && suggestDecision(state, m).kind !== 'cash' && (everything || m.amount <= SMALL_PAYMENT))
   const [off, setOff] = useState<Set<string>>(new Set())
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -317,8 +322,10 @@ export function ActivityScreen() {
 }
 
 export function AddScreen() {
-  const { update, back, toast } = useStore()
+  const { state, update, back, toast } = useStore()
   const [type, setType] = useState<Direction>('out')
+  const [cashMode, setCashMode] = useState<'none' | 'spend' | 'adjustment-in' | 'adjustment-out'>('none')
+  const [confirmNegative, setConfirmNegative] = useState(false)
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [payee, setPayee] = useState('')
@@ -327,25 +334,29 @@ export function AddScreen() {
   const save = () => {
     const paise = parseRupees(amount)
     if (paise === null) return toast('Enter a valid amount')
-    if (!categoryId) return toast('Choose a category')
+    if ((cashMode === 'none' || cashMode === 'spend') && !categoryId) return toast('Choose a category')
     if (!date) return toast('Choose a date')
-    if (update((s) => addManualTxn(s, { type, amount: paise, categoryId, payee: payee.trim() || 'Manual entry', note, date }), 'Entry saved')) back()
+    if ((cashMode === 'spend' || cashMode === 'adjustment-out') && paise > cashBalance(state) && !confirmNegative) return setConfirmNegative(true)
+    if (update((s) => cashMode === 'none'
+      ? addManualTxn(s, { type, amount: paise, categoryId: categoryId!, payee: payee.trim() || 'Manual entry', note, date })
+      : addCashTxn(s, { kind: cashMode, amount: paise, categoryId: cashMode === 'spend' ? categoryId! : 'cash-adjustment', payee: cashMode === 'spend' ? payee.trim() || 'Cash spending' : 'Cash adjustment', note, date }), 'Entry saved')) back()
   }
   return (
     <>
       <div className="scroll">
         <Header title="Add entry" />
-        <Segment value={type} options={[['out', 'Money out'], ['in', 'Money in']]} onChange={(t) => { setType(t); setCategoryId(null) }} />
+        <label className="f">Cash</label>
+        <Segment value={cashMode} options={[[ 'none', 'Other'], ['spend', 'Cash spending'], ['adjustment-in', 'Cash found'], ['adjustment-out', 'Cash forgotten']]} onChange={(value) => { setCashMode(value); setCategoryId(null); setConfirmNegative(false) }} />
+        {cashMode === 'none' && <Segment value={type} options={[['out', 'Money out'], ['in', 'Money in']]} onChange={(t) => { setType(t); setCategoryId(null) }} />}
         <label className="f" htmlFor="amt">Amount</label>
-        <input className="i big tnum" id="amt" inputMode="decimal" value={amount} placeholder="₹0" onChange={(e) => setAmount(e.target.value)} />
-        <label className="f">Category</label>
-        <CategoryGrid kind={type} value={categoryId} onChange={setCategoryId} />
-        <label className="f" htmlFor="payee">{type === 'out' ? 'Paid to' : 'Received from'}</label>
-        <input className="i" id="payee" value={payee} onChange={(e) => setPayee(e.target.value)} />
+        <input className="i big tnum" id="amt" inputMode="decimal" value={amount} placeholder="₹0" onChange={(e) => { setAmount(e.target.value); setConfirmNegative(false) }} />
+        {(cashMode === 'none' || cashMode === 'spend') && <><label className="f">Category</label><CategoryGrid kind={cashMode === 'spend' ? 'out' : type} value={categoryId} onChange={setCategoryId} /></>}
+        {(cashMode === 'none' || cashMode === 'spend') && <><label className="f" htmlFor="payee">{cashMode === 'spend' || type === 'out' ? 'Paid to' : 'Received from'}</label><input className="i" id="payee" value={payee} onChange={(e) => setPayee(e.target.value)} /></>}
         <label className="f" htmlFor="date">Date</label>
         <input className="i" id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <label className="f" htmlFor="anote">Note</label>
         <input className="i" id="anote" value={note} onChange={(e) => setNote(e.target.value)} />
+        {confirmNegative && <div className="hint" role="alert">This would make your cash balance negative. Save again to confirm.</div>}
       </div>
       <div className="dock"><button className="btn" onClick={save}>Save entry</button></div>
     </>
@@ -356,6 +367,7 @@ export function TxnScreen() {
   const { state, route, update, back } = useStore()
   const txn = state.txns.find((t) => t.id === route.id)
   const [note, setNote] = useState(txn?.note ?? '')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   if (!txn) return <Missing />
   const message = state.messages.find((m) => m.id === txn.messageId)
   const fixed = txn.categoryId === 'lent' || txn.categoryId === 'repay'
@@ -367,14 +379,18 @@ export function TxnScreen() {
       <div className={`bigamt ${txn.type}`} style={{ marginTop: 0 }}>{txn.type === 'out' ? '−' : '+'}{formatInr(txn.amount)}</div>
       <p className="sub">{txn.payee}, {formatDate(txn.date)}</p>
       {message && <div className="sms"><small>Original message</small>{message.body}</div>}
-      {fixed ? <div className="hint">Linked to a debt, so it does not count as income or spending.</div> : purchase ? <div className="hint">Refund for {purchase.payee} on {formatDate(purchase.date)}. It reduces spending in the purchase month.</div> : (
+      {txn.cashKind && txn.cashKind !== 'spend' ? <div className="hint">{txn.cashKind === 'withdrawal' ? 'Move to cash, not spending.' : 'Cash adjustment.'}</div> : fixed ? <div className="hint">Linked to a debt, so it does not count as income or spending.</div> : purchase ? <div className="hint">Refund for {purchase.payee} on {formatDate(purchase.date)}. It reduces spending in the purchase month.</div> : (
         <><label className="f">Category</label><CategoryGrid kind={txn.type} value={txn.categoryId} onChange={(categoryId) => update((s) => updateTxn(s, txn.id, { categoryId }))} /></>
       )}
       {txn.type === 'in' && txn.categoryId === 'refund' && !purchase && <><label className="f">Link to a purchase</label><p className="sub">Choose the original purchase. Until linked, this remains income.</p>{candidates.length ? <div className="chips">{candidates.map((t) => <button key={t.id} className="chip" onClick={() => update((s) => linkRefund(s, txn.id, t.id), 'Refund linked')}>{t.payee}, {formatDate(t.date)}, {formatInr(t.amount)}</button>)}</div> : <p className="sub">No eligible purchases yet. You can link this later.</p>}</>}
       <label className="f" htmlFor="tnote">Note</label>
       <input className="i" id="tnote" value={note} onChange={(e) => setNote(e.target.value)} />
       <button className="btn" onClick={() => { if (update((s) => updateTxn(s, txn.id, { note }), 'Changes saved')) back() }}>Save changes</button>
-      <button className="btn alt" style={{ marginTop: 8 }} onClick={() => { if (update((s) => deleteTxn(s, txn.id), message ? 'Deleted. The message is back in review.' : 'Deleted')) back() }}>
+      {confirmDelete && <div className="hint" role="alert">Deleting this would make your cash balance negative. Delete again to confirm.</div>}
+      <button className="btn alt" style={{ marginTop: 8 }} onClick={() => {
+        if ((txn.cashKind === 'withdrawal' || txn.cashKind === 'adjustment-in') && cashBalance(state) - txn.amount < 0 && !confirmDelete) return setConfirmDelete(true)
+        if (update((s) => deleteTxn(s, txn.id), message ? 'Deleted. The message is back in review.' : 'Deleted')) back()
+      }}>
         {message ? 'Delete and review message again' : 'Delete entry'}
       </button>
     </div>

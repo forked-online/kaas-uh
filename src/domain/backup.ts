@@ -74,6 +74,15 @@ function fail(what: string): never {
   throw new Error(`This backup has invalid data: ${what}`)
 }
 
+function checkCashBalance(txns: readonly Txn[]) {
+  let balance = 0
+  for (const t of txns) {
+    if (t.cashKind === 'withdrawal' || t.cashKind === 'adjustment-in') balance += t.amount
+    if (t.cashKind === 'spend' || t.cashKind === 'adjustment-out') balance -= t.amount
+    if (!Number.isSafeInteger(balance)) fail('cash balance')
+  }
+}
+
 /** Runs an older payload through the same migrations as stored rows. `validate` still checks the result. */
 function upgrade(payload: Record<string, unknown>, schema: number, migrations: readonly Migration[]): Record<string, unknown> {
   const rows: Row[] = [versionRow(schema)]
@@ -113,7 +122,8 @@ const isDirection = (x: unknown) => x === 'in' || x === 'out'
 const validTxn = (t: Txn) =>
   isId(t.id) && isDirection(t.type) && isAmount(t.amount) && isId(t.categoryId) && isText(t.payee) && isText(t.note) && isDate(t.date) &&
   (t.source === 'sms' || t.source === 'manual') && isOptionalId(t.messageId) && isOptionalId(t.debtId) && isOptionalId(t.subscriptionId) &&
-  (t.subscriptionPrevNext === undefined || isDate(t.subscriptionPrevNext)) && (t.subscriptionPrevAmount === undefined || isAmount(t.subscriptionPrevAmount)) && (t.refundOf === null || isOptionalId(t.refundOf))
+  (t.subscriptionPrevNext === undefined || isDate(t.subscriptionPrevNext)) && (t.subscriptionPrevAmount === undefined || isAmount(t.subscriptionPrevAmount)) && (t.refundOf === null || isOptionalId(t.refundOf)) &&
+  (t.cashKind === undefined || t.cashKind === null || (t.cashKind === 'withdrawal' && t.type === 'out' && t.categoryId === 'cash-transfer') || (t.cashKind === 'spend' && t.type === 'out') || (t.cashKind === 'adjustment-in' && t.type === 'in') || (t.cashKind === 'adjustment-out' && t.type === 'out'))
 const validSub = (x: Subscription) =>
   isId(x.id) && isText(x.name) && isAmount(x.amount) && (x.cycle === 'Monthly' || x.cycle === 'Yearly') && isDate(x.next) &&
   Number.isInteger(x.anchorDay) && x.anchorDay >= 1 && x.anchorDay <= 31 && isId(x.categoryId) && isText(x.match) && typeof x.active === 'boolean'
@@ -152,11 +162,12 @@ function validate(o: Record<string, unknown>): BackupData {
   const debts = new Set(lists.debts.map((d) => d.id))
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
+  checkCashBalance(lists.txns)
   const refunded = new Map<string, number>()
   for (const t of lists.txns) {
     if (!t.refundOf) continue
     const purchase = purchases.get(t.refundOf)
-    if (!purchase || t.type !== 'in' || t.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.date > t.date) fail('refund link')
+    if (!purchase || t.type !== 'in' || t.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.cashKind || purchase.date > t.date) fail('refund link')
     const total = (refunded.get(purchase.id) ?? 0) + t.amount
     if (!Number.isSafeInteger(total) || total > purchase.amount) fail('refund amount')
     refunded.set(purchase.id, total)
@@ -224,7 +235,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     if (!t.refundOf) return t
     const purchase = purchases.get(t.refundOf)
     const total = (refunded.get(t.refundOf) ?? 0) + t.amount
-    if (purchase && purchase.type === 'out' && purchase.categoryId !== 'lent' && t.type === 'in' && t.categoryId === 'refund' && purchase.date <= t.date && Number.isSafeInteger(total) && total <= purchase.amount) {
+    if (purchase && purchase.type === 'out' && purchase.categoryId !== 'lent' && !purchase.cashKind && t.type === 'in' && t.categoryId === 'refund' && purchase.date <= t.date && Number.isSafeInteger(total) && total <= purchase.amount) {
       refunded.set(t.refundOf, total)
       return t
     }
@@ -232,6 +243,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     const { refundOf: _refundOf, ...unlinked } = t
     return unlinked
   })
+  checkCashBalance([...s.txns, ...txns])
   return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts } as unknown as MergePlan
 }
 
@@ -252,9 +264,10 @@ export const applyMerge = (s: AppState, p: MergePlan, d: BackupData): AppState =
  * The next scan looks back 30 days, so recent messages newer than the backup come back. It still only reads approved
  * senders from the chosen start point, and reads nothing on a phone with no consent, because settings aren't replaced.
  */
-export const applyReplace = (s: AppState, d: BackupData): AppState => ({
-  ...s, ...d, settings: { ...s.settings, lastScanMs: 0 },
-})
+export const applyReplace = (s: AppState, d: BackupData): AppState => {
+  checkCashBalance(d.txns)
+  return { ...s, ...d, settings: { ...s.settings, lastScanMs: 0 } }
+}
 
 const csvCell = (value: string | number) => {
   let text = String(value)
