@@ -39,6 +39,7 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 
 ## Ledger
 
+- 2026-11-07: PR 6 Sonnet review requested changes; regression tests and fixes narrow payment/promo classification, choose total amount and actual due dates, resolve yearless leap days, bound payment suggestions by date, and stop overdue bill reminders after seven days. Typecheck and 531 tests pass; an invented bill's amount and date were checked in the browser. Re-review and phone verification remain pending.
 - 2026-11-07: PR 6 bills implemented locally: schema 5, backup and V1 migration, invented SMS parsing, sender confirmation, separate bills, payment suggestions and reminders. Typecheck and 497 tests pass; browser exercised consent preview, confirmation and mark-paid using an invented message. Real bill formats, Android reminders/SQLite and Sonnet review remain unverified; #1 stays open.
 - 2026-11-07: PR 5 payee pages work in progress: schema 4 aliases, history and rule shortcut implemented with invented tests; typecheck and 461 tests passed. Entry detail to payee page was exercised in the browser, but merge/unmerge and rule UI, phone, SQLite migration and Sonnet review remain unverified. The page only opens via entry detail, cannot merge two existing alias groups, and lifetime sums need safe-integer overflow handling; issue #4 remains open.
 - 2026-11-07: First prototype built and published. Core flows driven in a browser with no page errors.

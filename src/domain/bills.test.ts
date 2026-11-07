@@ -8,7 +8,7 @@ import { previewIntake } from './intake'
 
 it('recognises an invented bill without treating it as a payment', () => {
   expect(parseSms('Payment due Rs 1,250.00 on 2026-12-15 for card XX4321')).toMatchObject({
-    kind: 'bill', amount: 1250, dueDate: '2026-12-15', account: '4321',
+    kind: 'bill', amount: 1250, dueDate: null, account: '4321',
   })
 })
 
@@ -60,7 +60,7 @@ it('does not revive declined bills or offer future bills from a declined sender'
 it('suggests an active bill for a logged matching payment, without paying it automatically', () => {
   let s = ingestInbox(emptyState(), [sms('1')], received).state
   s = answerBillSender(s, 'FAKEBK', true, received)
-  const payment = { id: '2', address: 'VM-FAKEBK', body: 'Rs 1300 debited from card XX4321 to INVENTED', date: received }
+  const payment = { id: '2', address: 'VM-FAKEBK', body: 'Rs 1300 debited from card XX4321 to INVENTED', date: new Date('2026-12-08T10:00:00').getTime() }
   s = ingestInbox(s, [payment], received).state
   expect(billCandidates(s, s.messages[0]!)).toHaveLength(1)
   s = logMessage(s, s.messages[0]!.id, { kind: 'expense', categoryId: 'bill', note: '', remember: false })

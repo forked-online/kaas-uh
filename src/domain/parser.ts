@@ -15,7 +15,7 @@ const skipped = (reason: string): ParsedSms => ({ kind: 'skipped', reason })
 
 function dueDate(raw: string, receivedAt?: number): string | null {
   const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-  const part = raw.match(/\b(?:due\s*(?:on|date)?|pay(?:ment)?\s+by|on)\s*[:\-]?\s*((?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/ ](?:\d{1,2}|[a-z]{3,9})[-/ ]\d{2,4}|[a-z]{3,9}\s+\d{1,2},?\s+\d{2,4}|\d{1,2}[- ](?:[a-z]{3,9})|[a-z]{3,9}\s+\d{1,2}))\b/i)?.[1]
+  const part = raw.match(/\b(?:due\s*(?:on|date|by)?|pay(?:able)?\s+by)\s*[:\-]?\s*((?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/ ](?:\d{1,2}|[a-z]{3,9})[-/ ]\d{2,4}|[a-z]{3,9}\s+\d{1,2},?\s+\d{2,4}|\d{1,2}[- ](?:[a-z]{3,9})|[a-z]{3,9}\s+\d{1,2}))\b/i)?.[1]
   if (!part) return null
   const tokens = part.replace(/,/g, '').split(/[-/\s]+/)
   const [a = '', b = '', c = ''] = tokens
@@ -27,6 +27,9 @@ function dueDate(raw: string, receivedAt?: number): string | null {
   const month = monthNumber(yearFirst ? b : monthFirst ? a : b)
   const day = Number(yearFirst ? c : monthFirst ? b : a)
   if (!c && reference && year >= 2000 && Date.UTC(year, month - 1, day) < Date.UTC(reference.getFullYear(), reference.getMonth(), reference.getDate()) - 60 * 86400000) year++
+  if (!c && year >= 2000 && month === 2 && day === 29) {
+    while (year <= 9999 && new Date(Date.UTC(year, 1, 29)).getUTCMonth() !== 1) year++
+  }
   if (year < 2000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null
   const date = new Date(Date.UTC(year, month - 1, day))
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
@@ -47,14 +50,23 @@ export function parseSms(input: string, receivedAt?: number): ParsedSms {
   const raw = input.slice(0, MAX_SMS_LENGTH)
   if (/\botp\b|one.?time pass|verification code/i.test(raw)) return skipped('OTP, money has not moved')
   if (/\b(failed|declined|unsuccessful|could not|not processed)\b/i.test(raw)) return skipped('Failed payment')
-  if (/will be debited|collect request|has requested|pre-?approved|\boffer\b/i.test(raw)) {
+  if (/will be debited|collect request|has requested|pre-?approved|\b(?:offer|cashback|win|loan)\b|\bget\s+\d+(?:\.\d+)?\s*%|of your choice/i.test(raw)) {
     return skipped('Request, bill or promo. Money has not moved')
   }
 
-  const completed = /\b(debited|sent|spent|paid|withdrawn|purchase|credited|received|refunded|reversed|deposited)\b/i.test(raw)
-  const isBill = /\b(payment due|due on|due date|bill of|total due|min(?:imum)? due)\b/i.test(raw)
-  const total = isBill && !completed ? raw.match(/\btotal\s+due\s*[:\-]?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1] ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+total\s+due\b/i)?.[1] : undefined
-  const amountText = total ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
+  const dueAt = raw.search(/\b(?:due|pay(?:able)?\s+by)\b/i)
+  const isBill = dueAt >= 0 && /\b(payment due|due on|due date|due by|bill of|total(?:\s+(?:amount|amt))?\s+(?:due|payable)|min(?:imum)?(?:\s+(?:amount|amt))?\s+due|pay(?:able)?\s+by)\b/i.test(raw)
+  const completed = [...raw.matchAll(/\b(?:debited|sent|spent|paid|withdrawn|credited|received)\b(?!\s+after\s+due\s+date\b)/gi)].some((m) => {
+    if (dueAt >= 0 && m.index >= dueAt) return false
+    const separators = [...raw.slice(0, m.index).matchAll(/[;\n]|(?<!\bRs)\.(?=\s)/gi)]
+    const start = (separators.at(-1)?.index ?? -1) + 1
+    const tail = raw.slice(m.index).search(/[;\n]|\.(?=\s|$)/)
+    const clause = raw.slice(start, tail < 0 ? raw.length : m.index + tail)
+    return /(?:\brs\b|\binr\b|₹)/i.test(clause)
+  })
+  const total = isBill && !completed ? raw.match(/\btotal(?:\s+(?:amount|amt))?\s+(?:due|payable)\s*[:\-]?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1] ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+total(?:\s+(?:amount|amt))?\s+(?:due|payable)\b/i)?.[1] : undefined
+  const amounts = [...raw.matchAll(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi)].map((m) => Number.parseFloat(m[1]!.replace(/,/g, '')))
+  const amountText = total ?? (isBill && !completed && /\bmin(?:imum)?(?:\s+(?:amount|amt))?\s+due\b/i.test(raw) ? String(Math.max(...amounts, 0)) : undefined) ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
   const amount = amountText ? Number.parseFloat(amountText.replace(/,/g, '')) : 0
   if (!(amount > 0)) return skipped('No amount found')
 

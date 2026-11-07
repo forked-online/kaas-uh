@@ -43,22 +43,27 @@ export function setBillStatus(s: AppState, id: string, status: 'paid' | 'dismiss
   return { ...s, bills: s.bills.map((b) => b.id === id ? { ...b, status, updatedAt: now } : b) }
 }
 
+const inPaymentWindow = (bill: Bill, date: string) => {
+  const days = diffDays(date, bill.dueDate ?? localDate(new Date(bill.receivedAt)))
+  return bill.dueDate === null ? days >= 0 && days <= 45 : Math.abs(days) <= 7
+}
+
 export function billCandidates(s: AppState, m: Message): Bill[] {
   if (m.type !== 'out') return []
   const sender = coreSender(m.from)
   const date = localDate(new Date(m.receivedAt))
-  return s.bills.filter((b) => b.status === 'active' && (
+  return s.bills.filter((b) => b.status === 'active' && inPaymentWindow(b, date) && (
     (!!sender && sender === b.sender && !!m.account && m.account === b.account) ||
-    (b.amount === m.amount && b.dueDate !== null && Math.abs(diffDays(date, b.dueDate)) <= 7)
+    b.amount === m.amount
   ))
 }
 
 export function billPaymentCandidates(s: AppState, bill: Bill, messages = new Map(s.messages.map((m) => [m.id, m]))): Txn[] {
   if (bill.status !== 'active') return []
   return s.txns.filter((t) => {
-    if (t.type !== 'out') return false
+    if (t.type !== 'out' || !inPaymentWindow(bill, t.date)) return false
     const message = t.messageId ? messages.get(t.messageId) : undefined
     return (!!message && !!message.account && message.account === bill.account && coreSender(message.from) === bill.sender) ||
-      (bill.dueDate !== null && t.amount === bill.amount && Math.abs(diffDays(t.date, bill.dueDate)) <= 7)
+      t.amount === bill.amount
   })
 }
