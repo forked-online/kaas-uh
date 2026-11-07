@@ -14,16 +14,28 @@
 - **Stamping and migrating on real SQLite.** `loadState` is tested with `MemoryDb` and was run in the browser with `localDb`. The `sqliteDb` path, including whether `executeSet` rolls back on failure, has not run on the phone since this change. The fatal screen says "Nothing was changed", which relies on that rollback. Evidence: `src/store/migrations.test.ts`.
 - **No real migration has shipped.** `MIGRATIONS` is empty, so the schema is 1 and the runner has only run with migrations supplied by tests. The first real one should be checked on the phone with a fresh backup in hand.
 
+- **E12 part 1 on the phone (PR 2).** Unit tests, JVM tests and the browser stand-in pass, and the debug APK builds, but `SmsInboxPlugin` has never run against a real inbox. Unverified until the checklist in the PR body passes: `listSenders` and the two-step `read` against the real provider, including the `_id IN (...)` body query on the user's phone; that excluded text stays out of JavaScript; and the V1 upgrade on the user's real data.
+- **Sender header formats.** The core-name rule (drop a 2-character prefix and a 1-character suffix) comes from remembered examples, not real SMS. A bank whose header differs on some messages would appear as two senders. A bank sending as one name without a hyphen, such as `VMHDFCBK`, wouldn't match `HDFCBK`. The list of likely bank names is from memory too, and only affects which unticked group a sender appears in. Evidence: `android/app/src/test/resources/sender-cases.tsv`, `src/domain/senders.ts`.
+- **User-facing permission claim.** The copy says Android's SMS permission can't be limited by sender. Basis: the permission model as understood, not re-checked in current Android docs.
+
 ## Reported by the user
 
-- **No control over SMS reading.** Granting permission immediately reads every inbox message from the last 30 days, from all senders, with no preview. Non-payment messages are parsed and dropped, but reach JavaScript memory first. The user confirmed the 30-day range on their phone and said the number of items felt like too many. Planned fix: E12 part 1 in `V2-PLAN.md`.
+Nothing open. The "no control over SMS reading" report is fixed in code by PR 2, `feature/sms-consent`. Confirmation on the phone is pending, see below.
 
 ## Accepted limits
 
 - Reminders are inexact, so they may arrive up to about an hour after 9am. Exact alarms would send the user to a system settings page.
-- SMS is read on app open and every 30 seconds while the app is visible. Nothing runs in the background, so payments are only asked about after opening the app.
+- SMS from approved senders is read on app open and every 30 seconds while the app is visible, once a start point and senders are chosen. Nothing runs in the background, so payments are only asked about after opening the app.
+- Sender limits are Kaasu's own. A spoofed message using an approved core name is read like a real one, and any prefix matches.
+- Declined and new sender names are stored in settings, so each is asked about once. Names only, and never in backups. Every new sender asks, including promotional ones, through one line on Home. Past 500 declined names the oldest answers go, so those senders are asked again.
+- Sender lists stop at 500 new names, newest first. Approved, declined and waiting names don't use up that room. A cut-off list shows a notice and a name search, on the sender screen and on Home after a scan, so a bank can be hidden but not silently. Finding it means knowing part of its name. Evidence: `SenderRules.Tally`, `noteSenders`.
+- With "from now on", nothing earlier than the start point is read. After a pause, "Resume from now" never reads what arrived during it from senders already approved. A sender approved later offers its history back to the original start point, including that period, in its own preview.
+- Deleted messages (`src/domain/intake.ts`, a `ponytail:` shortcut): native ids of up to 5000 deleted messages are kept so rescans can't re-add them. Past that, choosing a very old start date again could re-read the oldest. Once a message is deleted, its reference no longer catches a second SMS about the same payment, and merging an older backup brings its text back.
+- An entry keeps `messageId` after its message is deleted. It holds no text. Deleting such an entry removes it for good, with nothing to send back to review.
+- Ignoring messages through triage has no undo in the UI. `restoreMessage` exists but has no screen. They stay stored and can be deleted.
+- Above 5 waiting payments, the review queue doesn't open by itself, and Home offers triage. The threshold is a proposed value (`LONG_QUEUE`).
 - Messages from phone numbers of 10+ digits are ignored as personal. A bank sending from such a number would be missed.
-- SMS older than 3 days that first arrives after the last scan is missed. First scan and a restore-by-replace look back 30 days.
+- SMS older than 3 days that first arrives after the last scan is missed. A restore-by-replace looks back 30 days, but never before the chosen start point, and reads nothing without consent. A first scan reads from the chosen start point.
 - The on-device database is not encrypted, and there is no app lock. It relies on Android's app sandbox, with cloud backup turned off.
 - CSV exports stay in the app's private cache until the next app start.
 - ₹ uses the phone's system font, because the bundled font subsets do not include it.

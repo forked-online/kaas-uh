@@ -75,6 +75,30 @@ export interface Settings {
   lastBackupDate: string | null
   onboarded: boolean
   smsEnabled: boolean
+  /** Reading starts here. Null means no start point was chosen, so nothing may be read. */
+  smsStartMs: number | null
+  smsPaused: boolean
+  /** Set by "Resume from now". Approved senders aren't read before this. */
+  smsSkipBeforeMs: number | null
+  /** Core sender names, see domain/senders.ts. */
+  approvedSenders: string[]
+  /** Names the user said no to, so they aren't asked about twice. */
+  declinedSenders: string[]
+  /** Names seen since the last answer. */
+  pendingSenders: string[]
+  /** Native ids of deleted messages, so a rescan can't bring them back. No text. */
+  /** The last scan couldn't list every new sender, so a bank may be hidden. */
+  sendersCutOff: boolean
+  forgottenSmsIds: string[]
+  scanLog: ScanLogEntry[]
+}
+
+/** Counts only, so it can never hold skipped text or anything about senders that aren't approved. */
+export interface ScanLogEntry {
+  at: number
+  read: number
+  kept: number
+  skipped: number
 }
 
 export interface AppState {
@@ -92,6 +116,11 @@ export interface InboxMessage {
   address: string
   body: string
   date: number
+}
+
+export interface SenderCount {
+  name: string
+  count: number
 }
 
 export type Decision =

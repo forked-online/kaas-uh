@@ -166,7 +166,7 @@ Requested by the user on 2026-11-07, after V1 read their SMS as soon as permissi
 - **Part 1, SMS intake (1.1):** no reading until you choose a start point, a dry-run preview by sender, sender approval, native filtering, a counts-only activity log, pause, deleting stored messages, and backlog triage.
 - **Part 2 (1.3):** presets, message-type switches and minimum amount, when Kaasu asks, notification and lock-screen settings.
 - **Part 3 (2.2):** rule builder, per-payee autopilot, undo history and trash, Home layout and feature switches, budget rollover. Month start day arrives with E6 in 2.1.
-- **Build:** `SmsInboxPlugin` gains `listSenders`, which returns sender names and counts with no text, and `read` takes approved senders. Add a settings model with migrations, and include the settings in backups.
+- **Build:** `SmsInboxPlugin` gains `listSenders`, which returns sender names and counts with no text, and `read` takes approved senders. Part 1 keeps consent in settings, with no migration needed because saved settings merge over defaults. Settings stay out of backups, so restoring one can't turn reading on without consent. Part 1 is on `feature/sms-consent`, with phone confirmation pending.
 - **Risks:** Android's `READ_SMS` can't be limited per sender, so this is Kaasu limiting itself and copy must say so. Strict settings can miss real payments. Each setting adds states to test.
 - **Done when:** unit tests and a phone checklist, with OTP, personal and excluded-sender messages, show that excluded text never reaches JavaScript, nothing is read before consent, and a preview's counts match what gets added.
 

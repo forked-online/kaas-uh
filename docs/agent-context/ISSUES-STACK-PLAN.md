@@ -69,6 +69,18 @@ Each PR lists its reductions under Known Gaps, and leaves its issue open if its 
 
 `versionCode` must increase for the release. Nothing counts as working on a real device until the checklist passes.
 
+## End of run
+
+The user's instructions on 2026-11-07, given before going to sleep:
+
+1. Finish every PR in the stack, pushed and open.
+2. Don't merge. The user tests, reviews and merges.
+3. From the top of the stack, which includes every PR, build the signed release APK, with `versionCode` raised, and leave it in the repo root for the user. Report its path, size and SHA-256. Stop the Gradle daemon afterwards.
+4. Write the final report and combined phone checklist to `docs/agent-context/STATUS.md`, committed and pushed, so it can be read after the machine is off.
+5. Only when all of that is finished, shut the computer down. The user asked for this explicitly, because it otherwise runs 24/7. The shutdown is the last action.
+
+Implementation runs in OpenCode through Orca, on `gpt-6.1-terra` at medium effort. Check that the worker's screen shows `medium`. Review stays with Sonnet subagents. If the stack can't be finished, record the blocker, and still push what is complete. Then shut down only if nothing further can progress without the user.
+
 ## GitHub mechanics
 
 - `vixyz-work` is `gh`'s active account, and has read access only. `mrvigneshvt` has admin. Pass the `mrvigneshvt` token per command, so the active account doesn't change.

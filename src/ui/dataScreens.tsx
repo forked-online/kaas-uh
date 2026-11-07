@@ -1,36 +1,52 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { applyMerge, applyReplace, createBackup, MAX_BACKUP_BYTES, mergePlan, openBackup, toCsv, type BackupData, type MergePlan } from '../domain/backup'
 import { formatDate, localDate } from '../domain/dates'
+import { pauseSms, resumeSms, smsStatus, stopSms } from '../domain/intake'
 import { addCategory, forgetRule, setBudget } from '../domain/ledger'
 import { isZeroText, parseRupees } from '../domain/money'
 import { shareFile } from '../native/files'
 import { askNotificationPermission } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { useStore } from '../store/AppStore'
-import { Header, Segment, Tile } from './parts'
+import { BlockedSmsCard, Header, Segment, Tile } from './parts'
 import type { Direction } from '../domain/types'
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+const SHOWN_CHECKS = 10
 
 export function SettingsScreen() {
   const { state, update, go, toast, scan } = useStore()
   const [blocked, setBlocked] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<Direction>('out')
-  const enabled = state.settings.smsEnabled
-  const setEnabled = (smsEnabled: boolean) => update((s) => ({ ...s, settings: { ...s.settings, smsEnabled } }))
+  const status = smsStatus(state)
+  const { smsStartMs, approvedSenders, scanLog } = state.settings
+  const enabled = status !== 'off'
+  const [permission, setPermission] = useState<string | null>(null)
+  useEffect(() => {
+    if (!enabled) return
+    let active = true
+    SmsInbox.checkPermissions().then(({ sms }) => { if (active) setPermission(sms) }).catch((cause: unknown) => toast(errorText(cause)))
+    return () => { active = false }
+  }, [enabled, toast])
   const toggle = async () => {
-    if (enabled) return void setEnabled(false)
+    if (enabled) return void update(stopSms)
     try {
       if ((await SmsInbox.requestPermissions()).sms !== 'granted') return setBlocked(true)
       setBlocked(false)
       await askNotificationPermission()
-      setEnabled(true)
-      setTimeout(() => void scan().catch((cause: unknown) => toast(errorText(cause))), 0)
+      update((s) => ({ ...s, settings: { ...s.settings, smsEnabled: true } }))
+      go('smsSetup')
     } catch (cause) {
       toast(errorText(cause))
     }
   }
+  const statusText = {
+    off: 'Off. Only manual entries are recorded, and nothing is read',
+    setup: 'Waiting for you. Nothing is read until you choose a start point and senders',
+    paused: 'Paused. Nothing is being read',
+    on: `Reading ${approvedSenders.length} sender${approvedSenders.length === 1 ? '' : 's'}, from ${smsStartMs === null ? '' : formatDate(localDate(new Date(smsStartMs)))}`,
+  }[status]
   const saveBudget = (id: string, text: string) => {
     if (isZeroText(text)) return void update((s) => setBudget(s, id, 0))
     const paise = parseRupees(text)
@@ -41,18 +57,44 @@ export function SettingsScreen() {
       <Header title="Settings" />
       <div className="panel">
         <div className="row">
-          <span className="m"><div className="t">Read bank and UPI messages</div><div className="s">{enabled ? `${state.messages.length} payment messages kept` : 'Off. Only manual entries are recorded'}</div></span>
+          <span className="m"><div className="t">Read bank and UPI messages</div><div className="s">{statusText}</div></span>
           <input className="switch" type="checkbox" aria-label="Read bank and UPI messages" checked={enabled} onChange={() => void toggle()} />
         </div>
       </div>
-      {blocked && (
-        <div className="card" role="alert">
-          <b>Android blocked SMS access</b>
-          <ol className="steps"><li>Open App settings below.</li><li>Tap the ⋮ menu and choose Allow restricted settings. Wording varies by phone.</li><li>Come back and turn this on again.</li></ol>
-          <button className="btn alt" onClick={() => void SmsInbox.openAppSettings()}>Open App settings</button>
-        </div>
+      {blocked && <BlockedSmsCard retry="turn this on again" />}
+      {enabled && permission !== null && permission !== 'granted' && <div className="hint" role="alert">Android's SMS permission is off, so nothing can be read. Choosing senders asks for it again.</div>}
+      {status === 'setup' && <button className="btn" onClick={() => go('smsSetup')}>Choose start point and senders</button>}
+      {status === 'on' && (
+        <>
+          <button className="btn alt" onClick={() => void scan().then(() => toast('Messages checked')).catch((cause: unknown) => toast(errorText(cause)))}>Check messages now</button>
+          <button className="btn alt" style={{ marginTop: 8 }} onClick={() => go('smsSetup')}>Choose senders</button>
+          <button className="btn alt" style={{ marginTop: 8 }} onClick={() => update(pauseSms, 'Paused')}>Pause reading</button>
+        </>
       )}
-      {enabled && <button className="btn alt" onClick={() => void scan().then(() => toast('Messages checked')).catch((cause: unknown) => toast(errorText(cause)))}>Check messages now</button>}
+      {status === 'paused' && (
+        <>
+          <button className="btn" onClick={() => update((s) => resumeSms(s, Date.now(), true), 'Resumed. Catching up on the next check.')}>Resume and catch up</button>
+          <button className="btn alt" style={{ marginTop: 8 }} onClick={() => update((s) => resumeSms(s, Date.now(), false), 'Resumed from now')}>Resume from now, skipping the pause</button>
+        </>
+      )}
+      <p className="sub">Pause is a short break: your choices stay, and you decide on resuming whether to catch up. The switch ends reading: next time you choose a start point and senders again.</p>
+      {state.messages.length > 0 && <button className="btn alt" onClick={() => go('smsStored')}>Stored messages ({state.messages.length})</button>}
+      <div className="card">
+        <b>Android's permission</b>
+        <p className="sub" style={{ margin: '6px 0 10px' }}>Android's SMS permission can't be limited to some senders. Kaasu limits itself, in its own code. To take the permission away completely, open App settings, then Permissions, then SMS, and choose Don't allow. Wording varies by phone.</p>
+        <button className="btn alt" style={{ margin: 0 }} onClick={() => void SmsInbox.openAppSettings()}>Open App settings</button>
+      </div>
+      {scanLog.length > 0 && (
+        <>
+          <div className="sec"><h3>Recent checks</h3></div>
+          <div className="panel">
+            {[...scanLog].reverse().slice(0, SHOWN_CHECKS).map((e) => (
+              <div key={e.at} className="row"><span className="m"><div className="t" style={{ fontWeight: 600 }}>Read {e.read}, kept {e.kept}, skipped {e.skipped}{e.read - e.kept - e.skipped > 0 ? `, already had ${e.read - e.kept - e.skipped}` : ''}</div><div className="s">{formatDate(localDate(new Date(e.at)))} at {new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div></span></div>
+            ))}
+          </div>
+          <p className="sub">Counts only. Kaasu keeps no record of skipped text or of other senders.</p>
+        </>
+      )}
 
       <div className="sec"><h3>Remembered payees</h3></div>
       {Object.keys(state.rules).length ? (

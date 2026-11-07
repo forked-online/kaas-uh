@@ -223,7 +223,10 @@ export const applyMerge = (s: AppState, p: MergePlan, d: BackupData): AppState =
   }
 }
 
-/** Rescans the last 30 days afterwards, so recent messages newer than the backup come back. */
+/**
+ * The next scan looks back 30 days, so recent messages newer than the backup come back. It still only reads approved
+ * senders from the chosen start point, and reads nothing on a phone with no consent, because settings aren't replaced.
+ */
 export const applyReplace = (s: AppState, d: BackupData): AppState => ({
   ...s, ...d, settings: { ...s.settings, lastScanMs: 0 },
 })
