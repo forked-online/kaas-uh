@@ -1,4 +1,4 @@
-import { intakeSince, noteSenders, recordScan, smsStatus } from '../domain/intake'
+import { intakeSince, knownNames, noteSenders, recordScan, smsStatus } from '../domain/intake'
 import { nextScanSince } from '../domain/ledger'
 import { coreSender } from '../domain/senders'
 import type { AppState, InboxMessage } from '../domain/types'
@@ -14,10 +14,12 @@ export async function readApproved(api: SmsReader, sinceMs: number, senders: str
   const messages = new Map<string, InboxMessage>()
   let since = sinceMs
   for (;;) {
-    const page = (await api.read({ sinceMs: since, limit: SCAN_PAGE, senders })).messages
+    const { messages: page, more } = await api.read({ sinceMs: since, limit: SCAN_PAGE, senders })
     for (const m of page) messages.set(m.id, m)
+    if (!more) break
     const last = page.at(-1)
-    if (page.length < SCAN_PAGE || !last) break
+    // Every match on this page was deleted during the read. Failing keeps the scan mark in place, so the next scan retries.
+    if (!last) throw new Error('Messages changed while reading. Try again.')
     since = nextScanSince(since, last.date)
   }
   return [...messages.values()]
@@ -33,7 +35,7 @@ export async function scanInbox(api: SmsReader, current: () => AppState | null, 
   if (!start) return
   if ((await api.checkPermissions()).sms !== 'granted') return
   const since = intakeSince(start, now)
-  const { senders: listed } = await api.listSenders({ sinceMs: since })
+  const { senders: listed, truncated } = await api.listSenders({ sinceMs: since, known: [...knownNames(start)] })
   const beforeRead = reading()
   if (!beforeRead) return
   const messages = await readApproved(api, since, beforeRead.settings.approvedSenders)
@@ -41,5 +43,5 @@ export async function scanInbox(api: SmsReader, current: () => AppState | null, 
   const latest = reading()
   if (!latest) return
   const approved = new Set(latest.settings.approvedSenders)
-  commit(recordScan(noteSenders(latest, listed), messages.filter((m) => approved.has(coreSender(m.address) ?? '')), now))
+  commit(recordScan(noteSenders(latest, listed, truncated), messages.filter((m) => approved.has(coreSender(m.address) ?? '')), now))
 }

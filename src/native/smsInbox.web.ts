@@ -1,5 +1,5 @@
 import { WebPlugin } from '@capacitor/core'
-import { coreSender, MAX_SENDERS, validSenderList } from '../domain/senders'
+import { coreSender, MAX_KNOWN_SENDERS, MAX_SENDERS, validKnownList, validSenderFilter, validSenderList } from '../domain/senders'
 import type { InboxMessage } from '../domain/types'
 
 /** Browser development only. Invented messages stand in for the Android inbox, and the rules follow SmsInboxPlugin.java. */
@@ -26,18 +26,27 @@ export class SmsInboxWeb extends WebPlugin {
   async checkPermissions() { return { sms: this.granted ? ('granted' as const) : ('prompt' as const) } }
   async requestPermissions() { this.granted = true; return this.checkPermissions() }
 
-  async listSenders({ sinceMs }: { sinceMs: number }) {
+  async listSenders({ sinceMs, known = [], contains }: { sinceMs: number; known?: string[]; contains?: string }) {
     if (!this.granted) throw new Error('SMS permission was not granted')
     if (!Number.isSafeInteger(sinceMs) || sinceMs < 0) throw new Error('sinceMs must be 0 or more')
+    if (!validKnownList(known)) throw new Error(`known must be at most ${MAX_KNOWN_SENDERS} sender names`)
+    if (contains !== undefined && !validSenderFilter(contains)) throw new Error('contains must be capital letters or digits')
     calls.push({ method: 'listSenders', sinceMs })
+    const answered = new Set(known)
     const counts = new Map<string, number>()
+    let newNames = 0
     let truncated = false
-    for (const m of inbox) {
+    for (const m of [...inbox].sort((a, b) => b.date - a.date)) {
       if (m.date <= sinceMs) continue
       const core = coreSender(m.address)
-      if (!core) continue
-      if (counts.has(core) || counts.size < MAX_SENDERS) counts.set(core, (counts.get(core) ?? 0) + 1)
-      else truncated = true
+      if (!core || (contains && !core.includes(contains))) continue
+      const count = counts.get(core)
+      if (count !== undefined) counts.set(core, count + 1)
+      else if (answered.has(core)) counts.set(core, 1)
+      else if (newNames < MAX_SENDERS) {
+        counts.set(core, 1)
+        newNames++
+      } else truncated = true
     }
     return { senders: [...counts].map(([name, count]) => ({ name, count })), truncated }
   }
@@ -48,11 +57,10 @@ export class SmsInboxWeb extends WebPlugin {
     if (!validSenderList(senders)) throw new Error(`senders must be 1 to ${MAX_SENDERS} approved sender names`)
     calls.push({ method: 'read', sinceMs, senders })
     const approved = new Set(senders)
-    const messages = inbox
+    const matches = inbox
       .filter((m) => m.date > sinceMs && approved.has(coreSender(m.address) ?? ''))
       .sort((a, b) => a.date - b.date)
-      .slice(0, limit)
-    return { messages }
+    return { messages: matches.slice(0, limit), more: matches.length >= limit }
   }
 
   async openAppSettings() {}

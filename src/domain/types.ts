@@ -78,6 +78,8 @@ export interface Settings {
   /** Reading starts here. Null means no start point was chosen, so nothing may be read. */
   smsStartMs: number | null
   smsPaused: boolean
+  /** Set by "Resume from now". Approved senders aren't read before this. */
+  smsSkipBeforeMs: number | null
   /** Core sender names, see domain/senders.ts. */
   approvedSenders: string[]
   /** Names the user said no to, so they aren't asked about twice. */
@@ -85,6 +87,8 @@ export interface Settings {
   /** Names seen since the last answer. */
   pendingSenders: string[]
   /** Native ids of deleted messages, so a rescan can't bring them back. No text. */
+  /** The last scan couldn't list every new sender, so a bank may be hidden. */
+  sendersCutOff: boolean
   forgottenSmsIds: string[]
   scanLog: ScanLogEntry[]
 }

@@ -29,10 +29,11 @@ export function smsStatus({ settings: x }: AppState): SmsStatus {
 export const pauseSms = (s: AppState) => withSettings(s, { smsPaused: true })
 /** Catching up rereads from the last check. Otherwise, whatever arrived during the pause is never read. */
 export const resumeSms = (s: AppState, now: number, catchUp: boolean) =>
-  withSettings(s, catchUp ? { smsPaused: false } : { smsPaused: false, smsStartMs: now, lastScanMs: now })
-export const stopSms = (s: AppState) => withSettings(s, { smsEnabled: false, smsPaused: false, smsStartMs: null })
+  withSettings(s, catchUp ? { smsPaused: false } : { smsPaused: false, smsSkipBeforeMs: now, lastScanMs: now })
+export const stopSms = (s: AppState) => withSettings(s, { smsEnabled: false, smsPaused: false, smsStartMs: null, smsSkipBeforeMs: null })
 
-export const intakeSince = (s: AppState, now: number) => Math.max(s.settings.smsStartMs ?? now, scanSince(s, now))
+/** smsStartMs stays as chosen, so a sender approved later can still offer its history. Senders already approved skip a pause. */
+export const intakeSince = (s: AppState, now: number) => Math.max(s.settings.smsStartMs ?? now, s.settings.smsSkipBeforeMs ?? 0, scanSince(s, now))
 
 /** Null means from now on. A date means the start of that local day. */
 export function startPoint(date: string | null, now: number): number {
@@ -43,20 +44,32 @@ export function startPoint(date: string | null, now: number): number {
   return Math.max(ms, 0)
 }
 
-const knownNames = ({ settings: x }: AppState) => new Set([...x.approvedSenders, ...x.declinedSenders, ...x.pendingSenders])
+export const knownNames = ({ settings: x }: AppState) => new Set([...x.approvedSenders, ...x.declinedSenders, ...x.pendingSenders])
 
-/** Remembers new names, to ask about each one once. */
-export function noteSenders(s: AppState, listed: SenderCount[]): AppState {
+/**
+ * Remembers new names, to ask about each one once. Only unanswered names are capped, so a full list of answers can't
+ * stop a new bank being offered. Anything that can't be listed sets sendersCutOff, and Home shows that.
+ */
+export function noteSenders(s: AppState, listed: SenderCount[], truncated = false): AppState {
   const known = knownNames(s)
-  const fresh: string[] = []
-  for (const { name } of listed) {
-    if (known.size >= MAX_SENDERS) break
-    if (known.has(name) || !isValidCore(name)) continue
-    known.add(name)
-    fresh.push(name)
-  }
-  return fresh.length ? withSettings(s, { pendingSenders: [...s.settings.pendingSenders, ...fresh] }) : s
+  const room = MAX_SENDERS - s.settings.pendingSenders.length
+  const fresh = [...new Set(listed.map((x) => x.name))].filter((name) => !known.has(name) && isValidCore(name))
+  const sendersCutOff = truncated || fresh.length > room
+  const kept = fresh.slice(0, Math.max(room, 0))
+  if (kept.length === 0 && sendersCutOff === s.settings.sendersCutOff) return s
+  return withSettings(s, { sendersCutOff, pendingSenders: [...s.settings.pendingSenders, ...kept] })
 }
+
+/** Adds search results to the list on screen. */
+export function mergeListed(listed: SenderCount[], found: SenderCount[]): SenderCount[] {
+  const counts = new Map(listed.map((x) => [x.name, x.count]))
+  for (const x of found) counts.set(x.name, Math.max(counts.get(x.name) ?? 0, x.count))
+  return [...counts].map(([name, count]) => ({ name, count }))
+}
+
+/** Whose history a preview must read. Once reading has started, the rest are already being scanned. */
+export const newlyApproved = (s: AppState, ticked: string[]) =>
+  s.settings.smsStartMs === null ? ticked : ticked.filter((name) => !s.settings.approvedSenders.includes(name))
 
 export interface SenderChoice {
   name: string
@@ -110,6 +123,10 @@ export function previewIntake(s: AppState, inbox: InboxMessage[], now: number): 
   return { senders: [...bySender.values()].sort((a, b) => a.sender.localeCompare(b.sender)), added, skipped, read: inbox.length }
 }
 
+/** A scan can commit between a preview and its confirmation. If that changes the counts, the preview must be shown again. */
+export const previewStillHolds = (s: AppState, preview: IntakePreview, inbox: InboxMessage[], now: number) =>
+  JSON.stringify(previewIntake(s, inbox, now)) === JSON.stringify(preview)
+
 function appendLog(s: AppState, entry: ScanLogEntry): AppState {
   const log = s.settings.scanLog
   const last = log.at(-1)
@@ -138,7 +155,8 @@ export function confirmIntake(s: AppState, choice: IntakeChoice, inbox: InboxMes
   const hadConsent = s.settings.smsStartMs !== null
   const saved = recordScan(withSettings(s, {
     smsEnabled: true, smsStartMs: startMs, approvedSenders: approved,
-    declinedSenders: declined.filter(isValidCore).slice(0, MAX_SENDERS),
+    // Past the cap the oldest answers go, and those senders are simply asked about again.
+    declinedSenders: declined.filter(isValidCore).slice(-MAX_SENDERS), sendersCutOff: false,
     pendingSenders: s.settings.pendingSenders.filter((name) => !answered.has(name)),
   }), inbox, now)
   // A sender added later: this read only covered that sender, so the others still need their usual scan.

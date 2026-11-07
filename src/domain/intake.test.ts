@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyReplace, createBackup, openBackup } from './backup'
 import {
-  confirmIntake, deleteStoredMessages, ignoreBefore, intakeSince, LONG_QUEUE, MAX_FORGOTTEN, MAX_SCAN_LOG, noteSenders, pauseSms, pendingBefore, previewIntake, recordScan,
+  confirmIntake, deleteStoredMessages, ignoreBefore, intakeSince, knownNames, LONG_QUEUE, MAX_FORGOTTEN, MAX_SCAN_LOG, mergeListed, newlyApproved, noteSenders, pauseSms, pendingBefore, previewIntake, previewStillHolds, recordScan,
   resumeSms, senderChoices, shouldOpenReview, smsStatus, startPoint, stopSms, storedBefore, storedBySender,
 } from './intake'
 import { addDebt, debtLeft, deleteDebt, deleteTxn, emptyState, ingestInbox, logBatch, logMessage, pendingMessages, scanSince } from './ledger'
@@ -44,6 +44,18 @@ describe('pause and off', () => {
     const r = resumeSms(pauseSms(consented({ lastScanMs: NOW - 5 * DAY })), NOW, false)
     expect(smsStatus(r)).toBe('on')
     expect(intakeSince(r, NOW)).toBe(NOW)
+  })
+  it('resuming from now keeps the original start point, for senders approved later', () => {
+    const r = resumeSms(pauseSms(consented({ lastScanMs: NOW - 5 * DAY })), NOW, false)
+    expect(r.settings.smsStartMs).toBe(NOW - 10 * DAY)
+    expect(intakeSince(r, NOW + 5 * DAY)).toBe(NOW)
+  })
+  it('catching up after an earlier resume from now still skips that first pause', () => {
+    const r = resumeSms(pauseSms(resumeSms(pauseSms(consented({ lastScanMs: NOW - 5 * DAY })), NOW, false)), NOW + DAY, true)
+    expect(intakeSince(r, NOW + DAY)).toBe(NOW)
+  })
+  it('off clears the skipped period too', () => {
+    expect(stopSms(resumeSms(pauseSms(consented()), NOW, false)).settings.smsSkipBeforeMs).toBeNull()
   })
   it('off withdraws the start point, keeping the sender list to pre-tick next time', () => {
     const s = stopSms(pauseSms(consented()))
@@ -98,7 +110,30 @@ describe('noteSenders', () => {
   it('is bounded', () => {
     const listed = Array.from({ length: MAX_SENDERS + 50 }, (_, i) => ({ name: `S${i}`, count: 1 }))
     const s = noteSenders(consented(), listed)
-    expect(s.settings.pendingSenders.length + s.settings.approvedSenders.length + s.settings.declinedSenders.length).toBe(MAX_SENDERS)
+    expect(s.settings.pendingSenders).toHaveLength(MAX_SENDERS)
+    expect(s.settings.sendersCutOff).toBe(true)
+  })
+  it('still offers a new bank when 500 names are already declined', () => {
+    const declinedSenders = Array.from({ length: MAX_SENDERS }, (_, i) => `D${i}`)
+    const s = noteSenders(consented({ declinedSenders }), [{ name: 'NEWBNK', count: 1 }])
+    expect(s.settings.pendingSenders).toEqual(['NEWBNK'])
+    expect(s.settings.sendersCutOff).toBe(false)
+  })
+  it('flags a cut-off list, and clears the flag once a scan is complete', () => {
+    const cut = noteSenders(consented(), [], true)
+    expect(cut.settings.sendersCutOff).toBe(true)
+    expect(noteSenders(cut, [], true)).toBe(cut)
+    expect(noteSenders(cut, []).settings.sendersCutOff).toBe(false)
+  })
+})
+
+describe('known names and merging a search', () => {
+  it('lists every name that already has an answer', () => {
+    expect([...knownNames(consented({ declinedSenders: ['B'], pendingSenders: ['C'] }))].sort()).toEqual(['B', 'C', 'INVBNK'])
+  })
+  it('adds found senders, keeping the higher count of a repeat', () => {
+    expect(mergeListed([{ name: 'A', count: 2 }, { name: 'B', count: 1 }], [{ name: 'B', count: 5 }, { name: 'C', count: 1 }]))
+      .toEqual([{ name: 'A', count: 2 }, { name: 'B', count: 5 }, { name: 'C', count: 1 }])
   })
 })
 
@@ -163,6 +198,29 @@ describe('preview', () => {
   })
 })
 
+describe('a preview that a scan overtook', () => {
+  const inbox = [pay('1', 100, 'AD-NEWBNK')]
+  it('still holds when nothing changed', () => {
+    const s = consented()
+    expect(previewStillHolds(s, previewIntake(s, inbox, NOW), inbox, NOW)).toBe(true)
+  })
+  it('no longer holds when a scan added the same payment first', () => {
+    const s = consented()
+    const preview = previewIntake(s, inbox, NOW)
+    const later = recordScan(s, [sms('9', 'VM-INVBNK', 'Sent Rs.100 to shop1@upi. UPI Ref 900000001')], NOW)
+    expect(previewStillHolds(later, preview, inbox, NOW)).toBe(false)
+  })
+})
+
+describe('newlyApproved', () => {
+  it('is only the senders just ticked once consent exists', () => {
+    expect(newlyApproved(consented(), ['INVBNK', 'NEWBNK'])).toEqual(['NEWBNK'])
+  })
+  it('is every sender at first setup, even ones pre-ticked from before', () => {
+    expect(newlyApproved(consented({ smsStartMs: null }), ['INVBNK', 'NEWBNK'])).toEqual(['INVBNK', 'NEWBNK'])
+  })
+})
+
 describe('confirmIntake', () => {
   const choice = { startMs: NOW - 2 * DAY, approved: ['INVBNK'], declined: ['SWIGGY'] }
   it('records consent, clears the asks and queues the payments', () => {
@@ -190,7 +248,12 @@ describe('confirmIntake', () => {
   })
   it('bounds the declined list', () => {
     const declined = Array.from({ length: MAX_SENDERS + 5 }, (_, i) => `S${i}`)
-    expect(confirmIntake(emptyState(), { ...choice, declined }, [], NOW).settings.declinedSenders).toHaveLength(MAX_SENDERS)
+    const saved = confirmIntake(emptyState(), { ...choice, declined }, [], NOW).settings.declinedSenders
+    expect(saved).toHaveLength(MAX_SENDERS)
+    expect(saved.at(-1)).toBe(declined.at(-1))
+  })
+  it('clears the cut-off notice, which the next scan sets again if it still applies', () => {
+    expect(confirmIntake(consented({ sendersCutOff: true }), choice, [], NOW).settings.sendersCutOff).toBe(false)
   })
 })
 

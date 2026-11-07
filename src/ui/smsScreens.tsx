@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { formatDate, localDate } from '../domain/dates'
 import {
-  confirmIntake, deleteStoredMessages, ignoreBefore, LONG_QUEUE, previewIntake, pendingBefore, senderChoices, startPoint, storedBefore, storedBySender, type IntakePreview, type SenderChoice,
+  confirmIntake, deleteStoredMessages, ignoreBefore, knownNames, LONG_QUEUE, mergeListed, newlyApproved, previewIntake, previewStillHolds, pendingBefore, senderChoices, startPoint, storedBefore, storedBySender, type IntakePreview, type SenderChoice,
 } from '../domain/intake'
 import { pendingMessages } from '../domain/ledger'
 import { formatInr } from '../domain/money'
-import type { InboxMessage } from '../domain/types'
+import { MAX_SENDERS, senderFilter } from '../domain/senders'
+import type { InboxMessage, SenderCount } from '../domain/types'
 import { SmsInbox } from '../native/smsInbox'
 import { useStore } from '../store/AppStore'
 import { readApproved } from '../store/smsScan'
@@ -33,6 +34,10 @@ export function SmsSetupScreen() {
   const [blocked, setBlocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [rows, setRows] = useState<SenderChoice[] | null>(null)
+  const [listed, setListed] = useState<{ sinceMs: number; senders: SenderCount[] }>({ sinceMs: 0, senders: [] })
+  const [cutOff, setCutOff] = useState(false)
+  const [search, setSearch] = useState('')
+  const [found, setFound] = useState<{ names: string[]; truncated: boolean } | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set(state.settings.approvedSenders))
   const [preview, setPreview] = useState<{ result: IntakePreview; inbox: InboxMessage[]; senders: string[] } | null>(null)
 
@@ -44,7 +49,11 @@ export function SmsSetupScreen() {
     try {
       if ((await SmsInbox.requestPermissions()).sms !== 'granted') return setBlocked(true)
       setBlocked(false)
-      setRows(senderChoices(state, (await SmsInbox.listSenders({ sinceMs })).senders))
+      const { senders, truncated } = await SmsInbox.listSenders({ sinceMs, known: [...knownNames(state)] })
+      setListed({ sinceMs, senders })
+      setCutOff(truncated)
+      setFound(null)
+      setRows(senderChoices(state, senders))
       setStep('senders')
     } catch (cause) {
       toast(errorText(cause))
@@ -69,6 +78,23 @@ export function SmsSetupScreen() {
     }
   }
 
+  const findSender = async () => {
+    const contains = senderFilter(search)
+    if (!contains) return toast('Type part of the sender\'s name, in letters or digits')
+    setBusy(true)
+    try {
+      const { senders, truncated } = await SmsInbox.listSenders({ sinceMs: listed.sinceMs, contains })
+      const merged = mergeListed(listed.senders, senders)
+      setListed({ sinceMs: listed.sinceMs, senders: merged })
+      setRows(senderChoices(state, merged))
+      setFound({ names: senders.map((x) => x.name), truncated })
+    } catch (cause) {
+      toast(errorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const answer = (start: number) => ({
     startMs: start,
     approved: [...ticked],
@@ -76,6 +102,11 @@ export function SmsSetupScreen() {
   })
 
   const finish = (start: number, inbox: InboxMessage[]) => {
+    const now = Date.now()
+    if (preview && !previewStillHolds(state, preview.result, inbox, now)) {
+      setPreview({ ...preview, result: previewIntake(state, inbox, now) })
+      return toast('A check just found some of these. Here is the updated count.')
+    }
     if (!update((s) => confirmIntake(s, answer(start), inbox, Date.now()), 'Saved')) return
     const added = preview?.result.added ?? 0
     if (hadStart !== null && added === 0) return back()
@@ -85,8 +116,7 @@ export function SmsSetupScreen() {
 
   const toPreview = async () => {
     if (startMs === null) return
-    // A later change only needs to read senders just ticked. The rest are already being scanned.
-    const senders = hadStart === null ? [...ticked] : [...ticked].filter((name) => !state.settings.approvedSenders.includes(name))
+    const senders = newlyApproved(state, [...ticked])
     if (hadStart !== null && senders.length === 0) return finish(startMs, [])
     setBusy(true)
     try {
@@ -156,10 +186,12 @@ export function SmsSetupScreen() {
   }
 
   const shown = rows ?? []
-  const suggested = shown.filter((r) => r.likely && !r.isNew && !r.approved)
-  const fresh = shown.filter((r) => r.isNew)
-  const mine = shown.filter((r) => r.approved)
-  const others = shown.filter((r) => !r.likely && !r.isNew && !r.approved)
+  const foundNames = new Set(found?.names)
+  const rest = shown.filter((r) => !foundNames.has(r.name))
+  const suggested = rest.filter((r) => r.likely && !r.isNew && !r.approved)
+  const fresh = rest.filter((r) => r.isNew)
+  const mine = rest.filter((r) => r.approved)
+  const others = rest.filter((r) => !r.likely && !r.isNew && !r.approved)
   const group = (title: string, list: SenderChoice[]) => list.length > 0 && (
     <>
       <div className="sec"><h3>{title}</h3></div>
@@ -181,6 +213,18 @@ export function SmsSetupScreen() {
         {blocked && <BlockedSmsCard retry="come back to this screen" />}
         {rows === null && !blocked && <p className="empty">Looking at sender names</p>}
         {rows !== null && shown.length === 0 && <p className="empty">No senders found. Come back after your first bank message.</p>}
+        {(cutOff || state.settings.sendersCutOff) && (
+          <div className="hint" role="alert">
+            <b>Some senders aren't listed.</b> There are too many to show, so only the {MAX_SENDERS} most recent new ones are here. A bank that rarely messages may be missing. Search for part of its name.
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <input className="i" aria-label="Search sender names" placeholder="HDFC" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <button className="btn mini" disabled={busy} onClick={() => void findSender()}>Search</button>
+            </div>
+            {found && found.names.length === 0 && <p style={{ margin: '8px 0 0' }}>No sender has that in its name.</p>}
+            {found?.truncated && <p style={{ margin: '8px 0 0' }}>Still too many. Type more of the name.</p>}
+          </div>
+        )}
+        {group('Found', shown.filter((r) => foundNames.has(r.name)))}
         {group('You chose', mine)}
         {group('New', fresh)}
         {group('Likely banks, tick the ones that are yours', suggested)}

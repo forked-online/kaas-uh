@@ -4,6 +4,7 @@
  */
 export const MAX_SENDERS = 500
 export const MAX_SENDER_NAME = 64
+export const MAX_KNOWN_SENDERS = 1500
 
 const clean = (address: string) => address.replace(/[^A-Za-z0-9+-]/g, '').toUpperCase()
 const isPersonalClean = (text: string) => /^\+?\d{10,}$/.test(text.replace(/-/g, ''))
@@ -23,6 +24,16 @@ export function coreSender(address: string): string | null {
 }
 
 export const isValidCore = (name: string) => coreSender(name) === name
+
+/** What the user typed, as native code's `contains` wants it, or null if nothing usable is left. */
+export function senderFilter(text: string): string | null {
+  const filter = text.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  return filter && filter.length <= MAX_SENDER_NAME ? filter : null
+}
+export const validSenderFilter = (text: unknown): text is string =>
+  typeof text === 'string' && text.length <= MAX_SENDER_NAME && /^[A-Z0-9]+$/.test(text)
+export const validKnownList = (names: unknown): names is string[] =>
+  Array.isArray(names) && names.length <= MAX_KNOWN_SENDERS && names.every((n) => typeof n === 'string' && isValidCore(n))
 
 export const validSenderList = (names: unknown): names is string[] =>
   Array.isArray(names) && names.length >= 1 && names.length <= MAX_SENDERS && names.every((n) => typeof n === 'string' && isValidCore(n))

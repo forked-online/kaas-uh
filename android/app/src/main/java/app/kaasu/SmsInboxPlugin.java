@@ -48,9 +48,25 @@ public class SmsInboxPlugin extends Plugin {
             return;
         }
 
-        SenderRules.Tally tally = new SenderRules.Tally();
+        JSONArray rawKnown = call.getData().optJSONArray("known");
+        Set<String> known = rawKnown == null ? Collections.<String>emptySet() : SenderRules.parseKnown(namesFrom(rawKnown, SenderRules.MAX_KNOWN));
+        if (known == null) {
+            call.reject("known must be at most " + SenderRules.MAX_KNOWN + " sender names");
+            return;
+        }
+        Object contains = call.getData().opt("contains");
+        if (contains != null && !SenderRules.isValidFilter(contains)) {
+            call.reject("contains must be 1 to " + SenderRules.MAX_NAME_LENGTH + " capital letters or digits");
+            return;
+        }
+
+        SenderRules.Tally tally = new SenderRules.Tally(known, (String) contains);
         String[] args = { String.valueOf(since) };
-        try (Cursor cursor = getContext().getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI, SenderRules.SENDER_COLUMNS, SINCE, args, null)) {
+        try (
+            Cursor cursor = getContext()
+                .getContentResolver()
+                .query(Telephony.Sms.Inbox.CONTENT_URI, SenderRules.SENDER_COLUMNS, SINCE, args, SenderRules.SENDER_ORDER)
+        ) {
             if (cursor == null) {
                 call.reject("Could not open the SMS inbox");
                 return;
@@ -84,7 +100,7 @@ public class SmsInboxPlugin extends Plugin {
             call.reject("sinceMs must be 0 or more, and limit must be 1 to " + MAX_LIMIT);
             return;
         }
-        Set<String> approved = SenderRules.parseApproved(namesFrom(call.getData().optJSONArray("senders")));
+        Set<String> approved = SenderRules.parseApproved(namesFrom(call.getData().optJSONArray("senders"), SenderRules.MAX_SENDERS));
         if (approved == null) {
             call.reject("senders must be 1 to " + SenderRules.MAX_SENDERS + " approved sender names");
             return;
@@ -133,13 +149,14 @@ public class SmsInboxPlugin extends Plugin {
 
         JSObject result = new JSObject();
         result.put("messages", messages);
+        result.put("more", SenderRules.hasMore(matches.size(), limit));
         call.resolve(result);
     }
 
-    private static List<?> namesFrom(JSONArray senders) {
+    private static List<?> namesFrom(JSONArray senders, int max) {
         if (senders == null) return null;
         // Checked here too, so a huge list isn't copied before being refused.
-        if (senders.length() > SenderRules.MAX_SENDERS) return null;
+        if (senders.length() > max) return null;
         List<Object> names = new ArrayList<>();
         for (int i = 0; i < senders.length(); i++) names.add(senders.opt(i));
         return names;

@@ -17,6 +17,9 @@ final class SenderRules {
     static final int MAX_SENDERS = 500;
     static final int MAX_NAME_LENGTH = 64;
     static final int MAX_BODY_LENGTH = 5000;
+    static final int MAX_KNOWN = 1500;
+    /** Newest first, so a cut-off list keeps the senders most likely to matter. */
+    static final String SENDER_ORDER = "date DESC";
 
     // The values of Telephony.Sms._ID, ADDRESS, DATE and BODY. Only BODY_COLUMNS may name the body.
     static final String[] SENDER_COLUMNS = { "address" };
@@ -76,24 +79,67 @@ final class SenderRules {
         return approved;
     }
 
+    /** Names that already have an answer. Returns the set, or null unless this is at most MAX_KNOWN core names. */
+    static Set<String> parseKnown(List<?> names) {
+        if (names == null || names.size() > MAX_KNOWN) return null;
+        Set<String> known = new HashSet<>();
+        for (Object name : names) {
+            if (!(name instanceof String) || !name.equals(coreName((String) name))) return null;
+            known.add((String) name);
+        }
+        return known;
+    }
+
+    static boolean isValidFilter(Object text) {
+        if (!(text instanceof String)) return false;
+        String filter = (String) text;
+        if (filter.isEmpty() || filter.length() > MAX_NAME_LENGTH) return false;
+        return filter.equals(clean(filter)) && filter.indexOf('+') < 0 && filter.indexOf('-') < 0;
+    }
+
+    /** Counts matches rather than messages, because a message deleted before its body is fetched makes a page short. */
+    static boolean hasMore(int matches, int limit) {
+        return matches >= limit;
+    }
+
     static String boundedBody(String body) {
         if (body == null) return "";
         return body.length() > MAX_BODY_LENGTH ? body.substring(0, MAX_BODY_LENGTH) : body;
     }
 
-    /** Sender counts, holding at most MAX_SENDERS names however many messages it sees. */
+    /** Sender counts, holding at most MAX_SENDERS new names plus the known ones, however many messages it sees. */
     static final class Tally {
 
         private final Map<String, Integer> counts = new HashMap<>();
+        private final Set<String> known;
+        private final String contains;
         private boolean truncated = false;
+        private int newNames = 0;
+
+        Tally() {
+            this(new HashSet<String>(), null);
+        }
+
+        /** Known names don't use up the cap, so they can't crowd out new ones. A null `contains` keeps every name. */
+        Tally(Set<String> known, String contains) {
+            this.known = known;
+            this.contains = contains;
+        }
 
         void add(String address) {
             String core = coreName(address);
-            if (core == null) return;
+            if (core == null || (contains != null && !core.contains(contains))) return;
             Integer count = counts.get(core);
-            if (count != null) counts.put(core, count + 1);
-            else if (counts.size() < MAX_SENDERS) counts.put(core, 1);
-            else truncated = true;
+            if (count != null) {
+                counts.put(core, count + 1);
+            } else if (known.contains(core)) {
+                counts.put(core, 1);
+            } else if (newNames < MAX_SENDERS) {
+                counts.put(core, 1);
+                newNames++;
+            } else {
+                truncated = true;
+            }
         }
 
         Map<String, Integer> counts() {

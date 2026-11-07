@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { applyReplace, createBackup, openBackup } from '../domain/backup'
-import { confirmIntake, pauseSms, smsStatus, stopSms } from '../domain/intake'
+import { confirmIntake, intakeSince, newlyApproved, pauseSms, previewIntake, resumeSms, smsStatus, stopSms } from '../domain/intake'
 import { emptyState, logMessage, pendingMessages } from '../domain/ledger'
-import { coreSender } from '../domain/senders'
+import { coreSender, MAX_SENDERS } from '../domain/senders'
 import type { AppState, InboxMessage } from '../domain/types'
 import { SmsInboxWeb } from '../native/smsInbox.web'
 import { loadState, MemoryDb } from './persist'
@@ -41,7 +41,7 @@ function fakeNative(inbox = INBOX, permission: 'granted' | 'prompt' = 'granted')
       calls.push({ method: 'read', sinceMs, senders })
       const messages = inbox.filter((m) => m.date > sinceMs && senders.includes(coreSender(m.address) ?? '')).sort((a, b) => a.date - b.date).slice(0, limit)
       returned.push(...messages)
-      return { messages }
+      return { messages, more: messages.length === limit }
     },
   }
   return { api, calls, returned }
@@ -162,7 +162,84 @@ describe('scanInbox', () => {
   })
 })
 
+describe('cut-off sender lists', () => {
+  it('tells native which names already have an answer, and flags a cut-off list', async () => {
+    const { api } = fakeNative()
+    const seen: (string[] | undefined)[] = []
+    const cut: SmsReader = { ...api, listSenders: async (o) => { seen.push(o.known); return { ...(await api.listSenders(o)), truncated: true } } }
+    const h = holder(consented({ declinedSenders: ['NOPE'], pendingSenders: ['ASKED'] }))
+    await scanInbox(cut, h.current, h.commit, NOW)
+    expect(seen[0]?.sort()).toEqual(['ASKED', 'INVBNK', 'NOPE'])
+    expect(h.get().settings.sendersCutOff).toBe(true)
+    await scanInbox(api, h.current, h.commit, NOW + 30_000)
+    expect(h.get().settings.sendersCutOff).toBe(false)
+  })
+})
+
+describe('Resume from now, then approving a sender later', () => {
+  const on = (day: number) => new Date(`2026-11-${String(day).padStart(2, '0')}T09:00:00`).getTime()
+  const payment = (id: string, address: string, day: number) => msg(id, address, `Rs ${day}0 debited from a/c XX0000 to shop${id}@upi. UPI Ref 6000000${id}`, on(day))
+  const inbox = [
+    payment('11', 'VM-INVBNK', 2), payment('12', 'VM-INVBNK', 5), payment('13', 'VM-INVBNK', 7), payment('14', 'VM-INVBNK', 11),
+    payment('21', 'VM-NEWBNK', 2), payment('22', 'VM-NEWBNK', 6), payment('23', 'VM-NEWBNK', 11),
+  ]
+  it('offers the new sender\'s history, and never reads the paused period of those already approved', async () => {
+    const { api, calls, returned } = fakeNative(inbox)
+    const h = holder(confirmIntake(emptyState(), { startMs: on(1), approved: ['INVBNK'], declined: [] }, [], on(1)))
+    h.commit(pauseSms(h.get()))
+    h.commit(resumeSms(h.get(), on(10), false))
+    await scanInbox(api, h.current, h.commit, on(10))
+    await scanInbox(api, h.current, h.commit, on(12))
+    expect(h.get().settings.smsStartMs).toBe(on(1))
+    expect(intakeSince(h.get(), on(12))).toBe(on(10))
+
+    const senders = newlyApproved(h.get(), ['INVBNK', 'NEWBNK'])
+    expect(senders).toEqual(['NEWBNK'])
+    const history = await readApproved(api, h.get().settings.smsStartMs!, senders)
+    expect(history.map((m) => m.id)).toEqual(['21', '22', '23'])
+    expect(previewIntake(h.get(), history, on(12)).added).toBe(3)
+    h.commit(confirmIntake(h.get(), { startMs: on(1), approved: ['INVBNK', 'NEWBNK'], declined: [] }, history, on(12)))
+    await scanInbox(api, h.current, h.commit, on(12) + 30_000)
+
+    expect(h.get().messages.map((m) => m.nativeId).sort()).toEqual(['14', '21', '22', '23'])
+    const crossed = returned.map((m) => m.id)
+    for (const paused of ['11', '12', '13']) expect(crossed).not.toContain(paused)
+    expect(calls.filter((c) => c.method === 'read' && c.senders?.includes('INVBNK')).every((c) => c.sinceMs >= on(10))).toBe(true)
+  })
+})
+
 describe('readApproved', () => {
+  it('keeps paging when a message deleted mid-read makes a page short', async () => {
+    const all = Array.from({ length: 4500 }, (_, i) => msg(String(i), 'VM-INVBNK', 'Rs 1 debited', NOW - 4500 + i))
+    const { api } = fakeNative(all)
+    let first = true
+    const shrinking: SmsReader = {
+      ...api,
+      read: async (o) => {
+        const r = await api.read(o)
+        if (!first) return r
+        first = false
+        return { messages: r.messages.filter((m) => m.id !== '500'), more: r.more }
+      },
+    }
+    const got = await readApproved(shrinking, 0, ['INVBNK'])
+    expect(got.map((m) => m.id)).toContain('4499')
+    expect(got).toHaveLength(4499)
+  })
+  it('stops when native says there is no more, whatever the page size', async () => {
+    const { api, calls } = fakeNative(Array.from({ length: 2000 }, (_, i) => msg(String(i), 'VM-INVBNK', 'x', NOW - 3000 + i)))
+    const exact: SmsReader = { ...api, read: async (o) => ({ ...(await api.read(o)), more: false }) }
+    await readApproved(exact, 0, ['INVBNK'])
+    expect(calls).toHaveLength(1)
+  })
+  it('fails rather than losing messages when a whole page vanished, so the next scan retries', async () => {
+    const { api } = fakeNative()
+    const empty: SmsReader = { ...api, read: async () => ({ messages: [], more: true }) }
+    await expect(readApproved(empty, 0, ['INVBNK'])).rejects.toThrow('changed')
+    const h = holder(consented())
+    await expect(scanInbox(empty, h.current, h.commit, NOW)).rejects.toThrow('changed')
+    expect(h.get().settings.lastScanMs).toBe(0)
+  })
   it('pages through a full inbox, oldest first, with the sender list every time', async () => {
     const big = Array.from({ length: 4500 }, (_, i) => msg(String(i), 'VM-INVBNK', 'Rs 1 debited', NOW - 4500 + i))
     const { api, calls } = fakeNative(big)
@@ -268,6 +345,39 @@ describe('the browser stand-in follows the native contract', () => {
   it('reads approved senders only, whatever their prefix', async () => {
     const { messages } = await (await web()).read({ sinceMs: 0, limit: 100, senders: ['HDFCBK'] })
     expect(messages.map((m) => m.address).sort()).toEqual(['AD-HDFCBK-S', 'VM-HDFCBK', 'VM-HDFCBK', 'VM-HDFCBK'])
+  })
+  const flood = (run: (inbox: InboxMessage[]) => Promise<void>) => async () => {
+    const inbox = (globalThis as unknown as { kaasuInbox: InboxMessage[] }).kaasuInbox
+    const size = inbox.length
+    for (let i = 0; i < MAX_SENDERS + 20; i++) inbox.push(msg(`f${i}`, `VM-FLOOD${i}`, 'invented promo', NOW + i + 1))
+    try {
+      await run(inbox)
+    } finally {
+      inbox.length = size
+    }
+  }
+  it('keeps the newest names past the cap, and says it cut the list', flood(async () => {
+    const { senders, truncated } = await (await web()).listSenders({ sinceMs: 0 })
+    expect(truncated).toBe(true)
+    expect(senders).toHaveLength(MAX_SENDERS)
+    expect(senders.map((x) => x.name)).toContain(`FLOOD${MAX_SENDERS + 19}`)
+    expect(senders.map((x) => x.name)).not.toContain('HDFCBK')
+  }))
+  it('counts known names without using up the cap', flood(async () => {
+    const { senders } = await (await web()).listSenders({ sinceMs: 0, known: ['HDFCBK'] })
+    expect(senders).toHaveLength(MAX_SENDERS + 1)
+    expect(senders.find((x) => x.name === 'HDFCBK')?.count).toBe(4)
+  }))
+  it('finds a rare sender behind a flood', flood(async () => {
+    expect(await (await web()).listSenders({ sinceMs: 0, contains: 'HDFC' })).toEqual({ senders: [{ name: 'HDFCBK', count: 4 }], truncated: false })
+  }))
+  it.each([['bad search', { sinceMs: 0, contains: '%' }], ['bad known', { sinceMs: 0, known: ['VM-X'] }]])('listing refuses %s', async (_name, options) => {
+    await expect((await web()).listSenders(options as never)).rejects.toThrow()
+  })
+  it('says more when a page reaches the limit in matches', async () => {
+    const plugin = await web()
+    expect((await plugin.read({ sinceMs: 0, limit: 1, senders: ['HDFCBK'] })).more).toBe(true)
+    expect((await plugin.read({ sinceMs: 0, limit: 100, senders: ['HDFCBK'] })).more).toBe(false)
   })
   it.each([
     ['no list', { sinceMs: 0, limit: 10 }],

@@ -92,6 +92,9 @@ export function HomeScreen() {
         {newSenders > 0 && (
           <button className="alert off" onClick={() => go('smsSetup')}><span className="m"><b>{newSenders} new sender{newSenders > 1 ? 's' : ''}</b><span>Not read unless you say so</span></span><Icon name="next" /></button>
         )}
+        {status === 'on' && state.settings.sendersCutOff && (
+          <button className="alert off" onClick={() => go('smsSetup')}><span className="m"><b>Some senders can't be listed</b><span>A new bank may be hidden. Search for it by name.</span></span><Icon name="next" /></button>
+        )}
         {pending.length > 0 && (
           <button className="alert" onClick={() => go(pending.length > LONG_QUEUE ? 'triage' : 'review')}>
             <span className="m"><b>{pending.length} payment{pending.length > 1 ? 's' : ''} to explain</b><span>{[out ? `${formatInr(out)} went out` : '', cameIn ? `${formatInr(cameIn)} came in` : ''].filter(Boolean).join(', ')}</span></span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../../android/app/src/test/resources/sender-cases.tsv?raw'
-import { coreSender, isLikelyBank, isPersonalNumber, isValidCore, MAX_SENDERS, validSenderList } from './senders'
+import { coreSender, isLikelyBank, isPersonalNumber, isValidCore, MAX_KNOWN_SENDERS, MAX_SENDERS, senderFilter, validKnownList, validSenderFilter, validSenderList } from './senders'
 
 const table = cases.split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split('\t') as [string, string])
 
@@ -46,4 +46,24 @@ describe('isValidCore', () => {
 describe('isLikelyBank', () => {
   it.each(['HDFCBK', 'SBIINB', 'ICICIB', 'AXISBK', 'INVENTBANK'])('suggests %s', (x) => expect(isLikelyBank(x)).toBe(true))
   it.each(['SWIGGY', 'PIZZAS', '56161', 'AB'])('does not suggest %s', (x) => expect(isLikelyBank(x)).toBe(false))
+})
+
+describe('searching for a sender', () => {
+  it.each([['hdfc', 'HDFC'], [' Hdfc Bank ', 'HDFCBANK'], ['vm-hdfc', 'VMHDFC'], ['%', null], ['', null], ['A'.repeat(65), null]])('%j becomes %j', (text, expected) => {
+    expect(senderFilter(text)).toBe(expected)
+  })
+  it('checks what native code would be sent', () => {
+    expect(validSenderFilter('HDFC')).toBe(true)
+    for (const bad of ['', 'hdfc', 'VM-HDFC', '%', 'A'.repeat(65), 5, null]) expect(validSenderFilter(bad)).toBe(false)
+  })
+})
+
+describe('validKnownList', () => {
+  it('allows an empty list, up to the most it allows', () => {
+    expect(validKnownList([])).toBe(true)
+    expect(validKnownList(Array.from({ length: MAX_KNOWN_SENDERS }, (_, i) => `S${i}`))).toBe(true)
+  })
+  it.each([['too many', Array.from({ length: MAX_KNOWN_SENDERS + 1 }, (_, i) => `S${i}`)], ['a raw header', ['VM-X']], ['a personal number', ['9876543210']], ['not a list', 'X']])('rejects %s', (_name, list) => {
+    expect(validKnownList(list)).toBe(false)
+  })
 })

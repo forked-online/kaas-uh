@@ -155,6 +155,90 @@ public class SenderRulesTest {
     }
 
     @Test
+    public void sendersAreListedNewestFirst() {
+        assertEquals("date DESC", SenderRules.SENDER_ORDER);
+    }
+
+    @Test
+    public void tallyKeepsTheNewestNamesWhenCutOff() {
+        SenderRules.Tally tally = new SenderRules.Tally();
+        for (int i = 0; i < SenderRules.MAX_SENDERS; i++) tally.add("S" + i);
+        tally.add("OLDEST");
+        assertNull(tally.counts().get("OLDEST"));
+        assertNotNull(tally.counts().get("S0"));
+        assertTrue(tally.truncated());
+    }
+
+    @Test
+    public void knownNamesNeverUseUpTheRoomForNewOnes() {
+        Set<String> known = new HashSet<>();
+        for (int i = 0; i < 400; i++) known.add("K" + i);
+        SenderRules.Tally tally = new SenderRules.Tally(known, null);
+        for (String name : known) tally.add(name);
+        for (int i = 0; i < SenderRules.MAX_SENDERS; i++) tally.add("N" + i);
+        assertFalse(tally.truncated());
+        assertEquals(900, tally.counts().size());
+        tally.add("ONEMORE");
+        assertTrue(tally.truncated());
+        assertNull(tally.counts().get("ONEMORE"));
+        tally.add("K0");
+        assertEquals(Integer.valueOf(2), tally.counts().get("K0"));
+    }
+
+    @Test
+    public void searchFindsARareSenderBehindAFlood() {
+        SenderRules.Tally tally = new SenderRules.Tally(Collections.<String>emptySet(), "RARE");
+        for (int i = 0; i < SenderRules.MAX_SENDERS + 100; i++) tally.add("S" + i);
+        tally.add("AD-RAREBNK-S");
+        tally.add("+919800000000");
+        assertEquals(1, tally.counts().size());
+        assertEquals(Integer.valueOf(1), tally.counts().get("RAREBNK"));
+        assertFalse(tally.truncated());
+    }
+
+    @Test
+    public void searchFiltersKnownNamesToo() {
+        SenderRules.Tally tally = new SenderRules.Tally(new HashSet<>(Collections.singletonList("KNOWN")), "RARE");
+        tally.add("KNOWN");
+        assertTrue(tally.counts().isEmpty());
+    }
+
+    @Test
+    public void knownListIsBoundedAndChecked() {
+        assertEquals(Collections.emptySet(), SenderRules.parseKnown(Collections.emptyList()));
+        assertEquals(new HashSet<>(Collections.singletonList("HDFCBK")), SenderRules.parseKnown(Collections.singletonList("HDFCBK")));
+        List<String> most = new ArrayList<>();
+        for (int i = 0; i < SenderRules.MAX_KNOWN; i++) most.add("S" + i);
+        assertNotNull(SenderRules.parseKnown(most));
+        most.add("ONEMORE");
+        assertNull(SenderRules.parseKnown(most));
+        assertNull(SenderRules.parseKnown(null));
+        assertNull(SenderRules.parseKnown(Collections.singletonList("VM-HDFCBK")));
+        assertNull(SenderRules.parseKnown(Collections.singletonList("9876543210")));
+        assertNull(SenderRules.parseKnown(Collections.singletonList(5)));
+    }
+
+    @Test
+    public void searchTextIsChecked() {
+        assertTrue(SenderRules.isValidFilter("HDFC"));
+        assertTrue(SenderRules.isValidFilter(repeat("A", SenderRules.MAX_NAME_LENGTH)));
+        assertFalse(SenderRules.isValidFilter(repeat("A", SenderRules.MAX_NAME_LENGTH + 1)));
+        assertFalse(SenderRules.isValidFilter(""));
+        assertFalse(SenderRules.isValidFilter("hdfc"));
+        assertFalse(SenderRules.isValidFilter("VM-HDFC"));
+        assertFalse(SenderRules.isValidFilter("%"));
+        assertFalse(SenderRules.isValidFilter(5));
+        assertFalse(SenderRules.isValidFilter(null));
+    }
+
+    @Test
+    public void morePagesDependOnMatchesFoundNotBodiesReturned() {
+        assertTrue(SenderRules.hasMore(2000, 2000));
+        assertFalse(SenderRules.hasMore(1999, 2000));
+        assertFalse(SenderRules.hasMore(0, 2000));
+    }
+
+    @Test
     public void bodiesAreBounded() {
         assertEquals("", SenderRules.boundedBody(null));
         assertEquals("short", SenderRules.boundedBody("short"));

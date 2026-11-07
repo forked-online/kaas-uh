@@ -28,7 +28,7 @@ export const emptyState = (): AppState => ({
   rules: {},
   settings: {
     lastScanMs: 0, lastScanSkipped: 0, lastBackupDate: null, onboarded: false, smsEnabled: false,
-    smsStartMs: null, smsPaused: false, approvedSenders: [], declinedSenders: [], pendingSenders: [], forgottenSmsIds: [], scanLog: [],
+    smsStartMs: null, smsPaused: false, smsSkipBeforeMs: null, approvedSenders: [], declinedSenders: [], pendingSenders: [], sendersCutOff: false, forgottenSmsIds: [], scanLog: [],
   },
 })
 
