@@ -85,12 +85,16 @@ export function Segment<T extends string>({ value, options, onChange }: { value:
 
 export function TxnRow({ txn }: { txn: Txn }) {
   const { state, go } = useStore()
+  const known = txn.payee.trim() && txn.payee.trim().toLowerCase() !== 'unknown payee'
   return (
-    <button className="row" onClick={() => go('txn', txn.id)}>
-      <Tile categoryId={txn.categoryId} />
-      <span className="m"><div className="t">{txn.payee}</div><div className="s">{txn.note || categoryOf(state, txn.categoryId).name}</div></span>
-      <span className={`a ${txn.type}`}>{txn.type === 'out' ? '−' : '+'}{formatInr(txn.amount)}</span>
-    </button>
+    <div className="row txn-row">
+      <button className="txn-entry" aria-label={`Open entry for ${txn.payee}`} onClick={() => go('txn', txn.id)}>
+        <Tile categoryId={txn.categoryId} />
+        <span className="m"><span className={`t ${known ? 'payee-space' : ''}`}>{txn.payee}</span><span className="s">{txn.note || categoryOf(state, txn.categoryId).name}</span></span>
+        <span className={`a ${txn.type}`}>{txn.type === 'out' ? '−' : '+'}{formatInr(txn.amount)}</span>
+      </button>
+      {known && <button className="payee-link" onClick={() => go('payee', txn.id)}>{txn.payee}</button>}
+    </div>
   )
 }
 

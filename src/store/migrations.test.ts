@@ -74,7 +74,7 @@ const v1File = (payload: unknown = v1Payload()) => encrypt(JSON.stringify(payloa
 const v2File = (payload: unknown) => encrypt(JSON.stringify(payload), { v: 2 })
 
 // A state with something in every collection. A new collection fails 'has a test fixture' below until it is added here.
-const everything = () => v1State() as AppState
+const everything = () => ({ ...v1State(), payeeAliases: [{ id: 'alias-1', name: 'Invented Tea Stall', alias: 'Invented Tea' }] }) as AppState
 
 describe('one definition covers every collection', () => {
   it('names every AppState key', () => {
@@ -123,10 +123,10 @@ describe('one definition covers every collection', () => {
   })
 
   it('merge notices a new item in every backed-up list on its own', () => {
-    const data = v1Payload() as unknown as Parameters<typeof mergePlan>[1]
+    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases } as unknown as Parameters<typeof mergePlan>[1]
     const blank: AppState = { ...emptyState(), categories: [] }
     for (const name of BACKUP_LIST_NAMES) {
-      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], rules: {}, [name]: data[name] } as typeof data
+      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], rules: {}, [name]: data[name] } as typeof data
       expect(applyMerge(blank, mergePlan(blank, only), only)[name], name).toEqual(data[name])
     }
   })
@@ -297,7 +297,7 @@ describe('backup versions', () => {
   it('opens a V1 backup file with no data loss', async () => {
     const opened = await openBackup(await v1File(), PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn] })
+    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], payeeAliases: [] })
   })
 
   it('merges and replaces a V1 backup file', async () => {

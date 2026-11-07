@@ -23,7 +23,7 @@ const DEFAULT_CATEGORIES: Category[] = [
 const CUSTOM_COLORS = ['#7fb3ff', '#d6a4ff', '#ffb3c7', '#9fe870', '#ffd27f', '#7fe0e0']
 
 export const emptyState = (): AppState => ({
-  txns: [], subs: [], debts: [], messages: [],
+  txns: [], subs: [], debts: [], messages: [], payeeAliases: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   rules: {},
   settings: {
@@ -105,8 +105,8 @@ const findDebt = (s: AppState, payee: string) => {
   return openDebts(s).find((d) => normalize(d.match) !== '' && key.includes(normalize(d.match)))
 }
 const ruleFor = (s: AppState, payee: string) => {
-  const key = normalize(prettyPayee(payee))
-  const hit = Object.keys(s.rules).find((k) => k.length >= MIN_RULE_KEY && key.includes(k))
+  const key = normalize(payee.split('@')[0] ?? payee)
+  const hit = Object.keys(s.rules).filter((k) => k.length >= MIN_RULE_KEY && key.includes(k)).sort((a, b) => b.length - a.length)[0]
   const categoryId = hit ? s.rules[hit] : undefined
   return s.categories.some((c) => c.id === categoryId) ? categoryId : undefined
 }

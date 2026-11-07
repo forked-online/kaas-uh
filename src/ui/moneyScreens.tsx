@@ -364,7 +364,7 @@ export function AddScreen() {
 }
 
 export function TxnScreen() {
-  const { state, route, update, back } = useStore()
+  const { state, route, update, back, go } = useStore()
   const txn = state.txns.find((t) => t.id === route.id)
   const [note, setNote] = useState(txn?.note ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -377,7 +377,7 @@ export function TxnScreen() {
     <div className="scroll">
       <Header title="Entry" />
       <div className={`bigamt ${txn.type}`} style={{ marginTop: 0 }}>{txn.type === 'out' ? '−' : '+'}{formatInr(txn.amount)}</div>
-      <p className="sub">{txn.payee}, {formatDate(txn.date)}</p>
+      <p className="sub">{txn.payee.trim().toLowerCase() === 'unknown payee' || !txn.payee.trim() ? txn.payee : <button onClick={() => go('payee', txn.id)}>{txn.payee}</button>}, {formatDate(txn.date)}</p>
       {message && <div className="sms"><small>Original message</small>{message.body}</div>}
       {txn.cashKind && txn.cashKind !== 'spend' ? <div className="hint">{txn.cashKind === 'withdrawal' ? 'Move to cash, not spending.' : 'Cash adjustment.'}</div> : fixed ? <div className="hint">Linked to a debt, so it does not count as income or spending.</div> : purchase ? <div className="hint">Refund for {purchase.payee} on {formatDate(purchase.date)}. It reduces spending in the purchase month.</div> : (
         <><label className="f">Category</label><CategoryGrid kind={txn.type} value={txn.categoryId} onChange={(categoryId) => update((s) => updateTxn(s, txn.id, { categoryId }))} /></>
