@@ -110,7 +110,8 @@ const findDebt = (s: AppState, payee: string) => {
   const key = normalize(prettyPayee(payee))
   return openDebts(s).find((d) => normalize(d.match) !== '' && key.includes(normalize(d.match)))
 }
-const ruleFor = (s: AppState, payee: string) => {
+/** The saved category for a payee, if a usable rule matches. */
+export const categoryFromRule = (s: AppState, payee: string) => {
   const key = normalize(payee.split('@')[0] ?? payee)
   const hit = Object.keys(s.rules).filter((k) => k.length >= MIN_RULE_KEY && key.includes(k)).sort((a, b) => b.length - a.length)[0]
   const categoryId = hit ? s.rules[hit] : undefined
@@ -122,13 +123,13 @@ export function suggestDecision(s: AppState, m: Message): Suggestion {
   const debt = findDebt(s, m.payee)
   if (m.type === 'in') {
     if (debt) return { kind: 'repaid', debtId: debt.id }
-    const rule = ruleFor(s, m.payee)
+    const rule = categoryFromRule(s, m.payee)
     return { kind: 'income', categoryId: rule ?? null, fromRule: !!rule }
   }
   const sub = findSubscription(s, m.payee)
   if (sub) return { kind: 'subscription', subscriptionId: sub.id }
   if (debt) return { kind: 'lent', debtId: debt.id }
-  const rule = ruleFor(s, m.payee)
+  const rule = categoryFromRule(s, m.payee)
   return { kind: 'expense', categoryId: rule ?? null, fromRule: !!rule }
 }
 

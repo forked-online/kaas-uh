@@ -8,6 +8,7 @@ import {
 import { addDays } from '../domain/dates'
 import { formatInr, parseRupees } from '../domain/money'
 import { prettyPayee } from '../domain/parser'
+import { MAX_QUICK_ADD, parseQuickAdd, type QuickAddResult } from '../domain/quickAdd'
 import type { Decision, Direction, Message } from '../domain/types'
 import { askNotificationPermission } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
@@ -327,8 +328,61 @@ export function ActivityScreen() {
   )
 }
 
+export function QuickAddScreen() {
+  const { state, update, tab, go } = useStore()
+  const [text, setText] = useState('')
+  const [result, setResult] = useState<QuickAddResult | null>(null)
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const preview = () => {
+    const next = parseQuickAdd(state, text)
+    setResult(next)
+    setCategoryId(next.ok ? next.categoryId : null)
+  }
+  const save = () => {
+    if (!result?.ok || !categoryId) return
+    if (update((s) => addManualTxn(s, { ...result.draft, categoryId, note: '' }), 'Entry saved')) tab('home')
+  }
+  return (
+    <>
+      <div className="scroll">
+        <Header title="Quick add" />
+        <p className="sub">Type it as you would say it. A leading + means money in.</p>
+        <label className="f" htmlFor="quick">Entry</label>
+        <input
+          className="i big tnum" id="quick" value={text} placeholder="tea 20" maxLength={MAX_QUICK_ADD}
+          autoComplete="off" autoFocus onChange={(e) => { setText(e.target.value); setResult(null) }}
+        />
+        <div className="chips">
+          {['tea 20', 'uber 350 yesterday', '+5000 salary'].map((example) => (
+            <button key={example} className="chip" onClick={() => { setText(example); setResult(null) }}>{example}</button>
+          ))}
+        </div>
+        {!result && <div className="hint">Add a date with today, yesterday or 2026-11-01. Nothing is saved until you preview and choose a category.</div>}
+        {result && !result.ok && <div className="hint" role="alert">{result.reason}</div>}
+        {result?.ok && (
+          <>
+            <div className="card">
+              <div className={`bigamt ${result.draft.type}`} style={{ marginTop: 0 }}>{result.draft.type === 'out' ? '−' : '+'}{formatInr(result.draft.amount)}</div>
+              <p className="sub" style={{ margin: 0 }}>{result.draft.type === 'out' ? 'to' : 'from'} <b>{result.draft.payee}</b>, {formatDate(result.draft.date)}</p>
+            </div>
+            <label className="f">Category{result.fromRule ? ', from your saved rule' : ''}</label>
+            <CategoryGrid kind={result.draft.type} value={categoryId} onChange={setCategoryId} />
+            {!categoryId && <div className="hint" role="alert">Choose a category before saving.</div>}
+          </>
+        )}
+        <button className="btn alt" style={{ marginTop: 8 }} onClick={() => go('add')}>Use the full form instead</button>
+      </div>
+      {result?.ok ? (
+        <div className="dock"><button className="btn" disabled={!categoryId} onClick={save}>Save {formatInr(result.draft.amount)}</button></div>
+      ) : (
+        <div className="dock"><button className="btn" onClick={preview}>Preview</button></div>
+      )}
+    </>
+  )
+}
+
 export function AddScreen() {
-  const { state, update, back, toast } = useStore()
+  const { state, update, back, toast, go } = useStore()
   const [type, setType] = useState<Direction>('out')
   const [cashMode, setCashMode] = useState<'none' | 'spend' | 'adjustment-in' | 'adjustment-out'>('none')
   const [confirmNegative, setConfirmNegative] = useState(false)
@@ -351,6 +405,7 @@ export function AddScreen() {
     <>
       <div className="scroll">
         <Header title="Add entry" />
+        <button className="btn alt" onClick={() => go('quickAdd')}>Quick add: type "tea 20"</button>
         <label className="f">Cash</label>
         <Segment value={cashMode} options={[[ 'none', 'Other'], ['spend', 'Cash spending'], ['adjustment-in', 'Cash found'], ['adjustment-out', 'Cash forgotten']]} onChange={(value) => { setCashMode(value); setCategoryId(null); setConfirmNegative(false) }} />
         {cashMode === 'none' && <Segment value={type} options={[['out', 'Money out'], ['in', 'Money in']]} onChange={(t) => { setType(t); setCategoryId(null) }} />}

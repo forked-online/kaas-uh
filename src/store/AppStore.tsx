@@ -16,7 +16,7 @@ import { openSqliteDb } from './sqliteDb'
 const FOREGROUND_SCAN_MS = 30_000
 
 export type Screen =
-  | 'onboard' | 'home' | 'review' | 'bulk' | 'activity' | 'add' | 'txn' | 'subs' | 'sub' | 'addSub'
+  | 'onboard' | 'home' | 'review' | 'bulk' | 'activity' | 'add' | 'quickAdd' | 'txn' | 'subs' | 'sub' | 'addSub'
   | 'debts' | 'debt' | 'addDebt' | 'insights' | 'settings' | 'export' | 'import' | 'smsSetup' | 'triage' | 'smsStored' | 'payee' | 'bills'
 export interface Route { screen: Screen; id?: string }
 
