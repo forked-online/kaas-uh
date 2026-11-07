@@ -1,0 +1,107 @@
+export type Cycle = 'Monthly' | 'Yearly'
+export type Direction = 'in' | 'out'
+export type MessageStatus = 'pending' | 'logged' | 'ignored' | 'duplicate'
+
+/** Amounts are integer paise. Dates are local YYYY-MM-DD strings. */
+export interface Category {
+  id: string
+  name: string
+  color: string
+  kind: Direction
+  budget: number
+}
+
+export interface Txn {
+  id: string
+  type: Direction
+  amount: number
+  categoryId: string
+  payee: string
+  note: string
+  date: string
+  source: 'sms' | 'manual'
+  messageId?: string
+  debtId?: string
+  subscriptionId?: string
+  subscriptionPrevNext?: string
+  subscriptionPrevAmount?: number
+}
+
+export interface Subscription {
+  id: string
+  name: string
+  amount: number
+  cycle: Cycle
+  next: string
+  anchorDay: number
+  categoryId: string
+  match: string
+  active: boolean
+}
+
+export interface DebtEvent {
+  kind: 'lent' | 'asked' | 'repaid'
+  date: string
+  amount?: number
+  txnId?: string
+}
+
+export interface Debt {
+  id: string
+  person: string
+  match: string
+  note: string
+  nextAsk: string
+  events: DebtEvent[]
+}
+
+export interface Message {
+  id: string
+  nativeId: string
+  from: string
+  body: string
+  receivedAt: number
+  status: MessageStatus
+  amount: number
+  type: Direction
+  ref: string | null
+  account: string | null
+  payee: string
+}
+
+export interface Settings {
+  lastScanMs: number
+  lastScanSkipped: number
+  lastBackupDate: string | null
+  onboarded: boolean
+  smsEnabled: boolean
+}
+
+export interface AppState {
+  txns: Txn[]
+  subs: Subscription[]
+  debts: Debt[]
+  messages: Message[]
+  categories: Category[]
+  rules: Record<string, string>
+  settings: Settings
+}
+
+export interface InboxMessage {
+  id: string
+  address: string
+  body: string
+  date: number
+}
+
+export type Decision =
+  | { kind: 'expense' | 'income'; categoryId: string; note: string; remember: boolean }
+  | { kind: 'subscription'; subscriptionId: string; note: string }
+  | { kind: 'lent'; debtId: string | null; person: string; askOn: string; note: string }
+  | { kind: 'repaid'; debtId: string; note: string }
+
+export type Suggestion =
+  | { kind: 'expense' | 'income'; categoryId: string | null; fromRule: boolean }
+  | { kind: 'subscription'; subscriptionId: string }
+  | { kind: 'lent'; debtId: string }
+  | { kind: 'repaid'; debtId: string }
