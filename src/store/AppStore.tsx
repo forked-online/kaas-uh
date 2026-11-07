@@ -17,7 +17,7 @@ const FOREGROUND_SCAN_MS = 30_000
 
 export type Screen =
   | 'onboard' | 'home' | 'review' | 'bulk' | 'activity' | 'add' | 'txn' | 'subs' | 'sub' | 'addSub'
-  | 'debts' | 'debt' | 'addDebt' | 'insights' | 'settings' | 'export' | 'import' | 'smsSetup' | 'triage' | 'smsStored' | 'payee'
+  | 'debts' | 'debt' | 'addDebt' | 'insights' | 'settings' | 'export' | 'import' | 'smsSetup' | 'triage' | 'smsStored' | 'payee' | 'bills'
 export interface Route { screen: Screen; id?: string }
 
 interface Store {
@@ -121,7 +121,7 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
     if (!Capacitor.isNativePlatform()) return
     onReminderOpened((target) => {
       if (target === 'backup') setStack([{ screen: 'settings' }, { screen: 'export' }])
-      if (target === 'debts' || target === 'subs') setStack([{ screen: target }])
+      if (target === 'debts' || target === 'subs' || target === 'bills') setStack([{ screen: target }])
     })
     const listeners = [
       NativeApp.addListener('appStateChange', ({ isActive }) => {

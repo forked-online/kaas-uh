@@ -10,7 +10,7 @@
 ## Product behavior being tested
 
 - On open, scan new SMS and queue each unlogged debit or credit for the user to explain.
-- Skip OTPs, failed payments, bills and promos. Remove duplicates by UPI reference.
+- Skip OTPs, failed payments and promos. Candidate bills are separate from payments and require sender confirmation. Remove duplicate payments by UPI reference.
 - Debts have an "ask on" reminder date, with no due date. The user picks the next date after asking.
 - Money lent or repaid is excluded from spending and income.
 
@@ -39,6 +39,8 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 
 ## Ledger
 
+- 2026-11-07: PR 6 Sonnet review requested changes; regression tests and fixes narrow payment/promo classification, choose total amount and actual due dates, resolve yearless leap days, bound payment suggestions by date, and stop overdue bill reminders after seven days. Typecheck and 531 tests pass; an invented bill's amount and date were checked in the browser. Re-review and phone verification remain pending.
+- 2026-11-07: PR 6 bills implemented locally: schema 5, backup and V1 migration, invented SMS parsing, sender confirmation, separate bills, payment suggestions and reminders. Typecheck and 497 tests pass; browser exercised consent preview, confirmation and mark-paid using an invented message. Real bill formats, Android reminders/SQLite and Sonnet review remain unverified; #1 stays open.
 - 2026-11-07: PR 5 payee pages work in progress: schema 4 aliases, history and rule shortcut implemented with invented tests; typecheck and 461 tests passed. Entry detail to payee page was exercised in the browser, but merge/unmerge and rule UI, phone, SQLite migration and Sonnet review remain unverified. The page only opens via entry detail, cannot merge two existing alias groups, and lifetime sums need safe-integer overflow handling; issue #4 remains open.
 - 2026-11-07: First prototype built and published. Core flows driven in a browser with no page errors.
 - 2026-11-07: Full app built. Sonnet subagents reviewed Epic 2, Epics 3-5, and Epic 6 with the fixes. `scripts/e2e-device.mjs` drives the APK on an emulator.
@@ -61,3 +63,6 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - 2026-11-07: PR 4 Sonnet second review found withdrawal false positives remained. Replaced the heuristic with explicit ATM/cash anchors and failure, reversal, promotional and non-cash rail exclusions; ATM reversals parse as credits and failed withdrawals are skipped. Invented wording regression coverage added; real ATM formats and Sonnet re-review remain unverified.
 - 2026-11-07: PR 5 follow-up adds direct payee taps, reversible merges between alias groups, bounded alias storage and safe totals, and nets linked refunds against purchases. Invented browser data verified entry and direct-row navigation, merge, reversal and rule save; Sonnet, real SQLite and phone verification remain pending.
 - 2026-11-07: PR 5 Sonnet review requested changes; alias import conflicts now skip individual links, rule categories match direction and specific names, cash totals/count follow month totals, page grouping is memoized and the alias cap has a clear error. Tests cover the reported cases; Sonnet re-review, real SQLite and phone verification remain pending.
+- 2026-11-07: PR 6 parser regression fixed: promo words no longer skip real payments, and only block bills. OpenAI usage limit reached during this work, so the orchestrator committed the worker's finished, tested change.
+- 2026-11-07: PR 6 completed-payment fix: `debit`, `purchase`, `deposited`, `refunded`, `reversed`, `successful`/`successfully` and "thank you for your payment" before the first due phrase now keep a message a transaction, so payments reach the ledger instead of becoming bills. Red first: 6 new `bills-completed` rows returned `kind: 'bill'`; after the parser fix `pnpm typecheck` and `pnpm test` pass (21 files, 583 tests), and the 22 bill rows copied from the existing tables stay bills. Real SMS formats and phone behaviour remain unverified.
+- 2026-11-07: PR 6 credit-direction fix: `debit` no longer matches "debit card" in the completed or debit regexes, `used for` counts as debit wording, and success words only count as debit when the message has no credit word, so card credits and refunds stay `in` while card spending, recharges and debits stay `out`. Red first: 6 new credit rows returned `out`; after the parser fix `pnpm typecheck` and `pnpm test` pass (21 files, 595 tests), and the earlier 28 `bills-completed` rows are unchanged. Real SMS formats and phone behaviour remain unverified.

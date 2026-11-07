@@ -168,7 +168,7 @@ export function SmsSetupScreen() {
         <div className="scroll">
           <Header title="Before anything is saved" />
           {fromNow && <p className="sub">From now on means nothing to add yet. No message text was read.</p>}
-          {result.read > 0 && <p className="sub">Read {plural(result.read, 'message')} from these senders. Only payments are kept, and {plural(result.skipped, 'other message')} would be dropped.</p>}
+          {result.read > 0 && <p className="sub">Read {plural(result.read, 'message')} from these senders. Payments and bills can be kept; {plural(result.bills ?? 0, 'bill')} would be saved or updated, and {plural(result.skipped, 'other message')} would be dropped.</p>}
           <div className="panel">
             {result.senders.map((x) => (
               <div key={x.sender} className="row"><span className="m"><div className="t">{x.sender}</div><div className="s">{plural(x.payments, 'payment')}</div></span><span className="sub tnum">{rupeeRange(x.minPaise, x.maxPaise)}</span></div>

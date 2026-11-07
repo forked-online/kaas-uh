@@ -19,6 +19,7 @@ export interface Row {
  * so restoring them could turn SMS reading on again without consent.
  */
 export const COLLECTIONS = {
+  bills: { kind: 'list', backup: true, since: 5 },
   txns: { kind: 'list', backup: true, since: 1 },
   payeeAliases: { kind: 'list', backup: true, since: 4 },
   subs: { kind: 'list', backup: true, since: 1 },
@@ -56,7 +57,7 @@ export const MIGRATIONS: readonly Migration[] = [(rows) => rows.map((r) => {
   if (r.collection !== 'txns') return r
   const value = parseRow(r)
   return { ...r, json: JSON.stringify({ ...value, cashKind: null }) }
-}), (rows) => rows]
+}), (rows) => rows, (rows) => rows]
 export const schemaVersion = (migrations: readonly Migration[] = MIGRATIONS) => migrations.length + 1
 
 /** V1 stored no version, so a database without this row is schema 1. */

@@ -349,11 +349,14 @@ describe('the browser stand-in follows the native contract', () => {
   const flood = (run: (inbox: InboxMessage[]) => Promise<void>) => async () => {
     const inbox = (globalThis as unknown as { kaasuInbox: InboxMessage[] }).kaasuInbox
     const size = inbox.length
+    const dates = inbox.map((m) => m.date)
+    inbox.forEach((m, i) => { m.date = NOW - (i + 1) * DAY })
     for (let i = 0; i < MAX_SENDERS + 20; i++) inbox.push(msg(`f${i}`, `VM-FLOOD${i}`, 'invented promo', NOW + i + 1))
     try {
       await run(inbox)
     } finally {
       inbox.length = size
+      inbox.forEach((m, i) => { m.date = dates[i]! })
     }
   }
   it('keeps the newest names past the cap, and says it cut the list', flood(async () => {

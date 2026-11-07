@@ -104,6 +104,7 @@ export interface IntakePreview {
   added: number
   skipped: number
   read: number
+  bills?: number
 }
 
 const senderOf = (m: Message) => coreSender(m.from) ?? m.from
@@ -120,7 +121,8 @@ export function previewIntake(s: AppState, inbox: InboxMessage[], now: number): 
       ? { sender, payments: seen.payments + 1, minPaise: Math.min(seen.minPaise, m.amount), maxPaise: Math.max(seen.maxPaise, m.amount) }
       : { sender, payments: 1, minPaise: m.amount, maxPaise: m.amount })
   }
-  return { senders: [...bySender.values()].sort((a, b) => a.sender.localeCompare(b.sender)), added, skipped, read: inbox.length }
+  const bills = state.bills.filter((b) => !s.bills.some((old) => old === b)).length
+  return { senders: [...bySender.values()].sort((a, b) => a.sender.localeCompare(b.sender)), added, skipped, read: inbox.length, ...(bills ? { bills } : {}) }
 }
 
 /** A scan can commit between a preview and its confirmation. If that changes the counts, the preview must be shown again. */

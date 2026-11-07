@@ -1,4 +1,6 @@
 import { categoryOf } from './ledger'
+import { MAX_BILLS, MAX_OPEN_BILLS, sameBill } from './bills'
+import { isValidCore } from './senders'
 import { MAX_PAYEE_ALIASES, validAliases } from './payees'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
@@ -151,6 +153,7 @@ const validCategory = (c: Category) =>
   isId(c.id) && isText(c.name, 80) && /^#[0-9a-f]{6}$/i.test(c.color) && isDirection(c.kind) && Number.isSafeInteger(c.budget) && c.budget >= 0
 
 const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K][number]) => boolean } } = {
+  bills: { what: 'bill', valid: (b) => isId(b.id) && isText(b.nativeId, 64) && !!b.nativeId && typeof b.sender === 'string' && isValidCore(b.sender) && isAmount(b.amount) && (b.dueDate === null || isDate(b.dueDate)) && (b.account === null || (typeof b.account === 'string' && /^\d{3,4}$/.test(b.account))) && ['pending-confirm', 'active', 'paid', 'dismissed'].includes(b.status) && Number.isSafeInteger(b.receivedAt) && b.receivedAt >= 0 && Number.isSafeInteger(b.updatedAt) && b.updatedAt >= 0 },
   txns: { what: 'entry', valid: validTxn },
   payeeAliases: { what: 'payee alias', valid: (x) => isId(x.id) && isText(x.name) && !!x.name.trim() && x.name.trim().toLowerCase() !== 'unknown payee' && isText(x.alias) && !!x.alias.trim() && x.alias.trim().toLowerCase() !== 'unknown payee' && x.name !== x.alias },
   subs: { what: 'subscription', valid: validSub },
@@ -165,6 +168,7 @@ const META_READERS: { [K in BackupMetaName]: (raw: Record<string, unknown>) => A
 function validate(o: Record<string, unknown>): BackupData {
   if (!BACKUP_LIST_NAMES.every((name) => Array.isArray(o[name]))) fail('missing records')
   const lists = o as unknown as BackupData
+  if (lists.bills.length > MAX_BILLS) fail('too many bills')
   for (const name of BACKUP_LIST_NAMES) {
     const { what, valid } = VALIDATORS[name]
     const ids = new Set<string>()
@@ -215,8 +219,20 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
   const added = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
   )
+  const bills: AppState['bills'] = []
+  let openCount = s.bills.filter((b) => b.status === 'active' || b.status === 'pending-confirm').length
+  for (const b of fresh(s.bills, d.bills)) {
+    const open = b.status === 'active' || b.status === 'pending-confirm'
+    if (s.bills.length + bills.length >= MAX_BILLS || (open && openCount >= MAX_OPEN_BILLS) || [...s.bills, ...bills].some((existing) => sameBill(existing, b))) {
+      conflicts++
+      continue
+    }
+    bills.push(b)
+    if (open) openCount++
+  }
+  added.bills = bills
   const parents = new Map(s.payeeAliases.map((a) => [a.alias, a.name]))
   const aliases: PayeeAlias[] = []
   for (const a of fresh(s.payeeAliases, d.payeeAliases)) {
