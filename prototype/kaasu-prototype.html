@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaasu prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Manrope:wght@500;600;700;800&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#191322;--rise:#241c31;--rise2:#30263f;--line:#3d3250;--text:#f4eee4;--mute:#ab9fb8;--brass:#e7b865;--brass-ink:#2a1c06;--out:#ff9685;--in:#74dcb9;--desk:#100c17;
+--hatch:repeating-linear-gradient(135deg,var(--brass) 0 3px,transparent 3px 7px);
+--display:"Bricolage Grotesque","Manrope",system-ui,sans-serif;--sans:"Manrope",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--desk);color:var(--text);font:500 15px/1.45 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+svg{display:block;flex:none}
+.stage{display:grid;grid-template-columns:minmax(230px,290px) 396px minmax(250px,330px);gap:36px;justify-content:center;padding:28px 16px;align-items:start}
+.side{color:var(--mute);min-width:0}
+.side h1{font:700 30px/1 var(--display);margin:0;color:var(--text)}
+.side h2{font:700 13px var(--sans);color:var(--text);margin:26px 0 8px}
+.side p{margin:6px 0;font-size:13px}
+.dbtn{display:block;width:100%;padding:9px 11px;border-radius:8px;background:#1d1727;margin-bottom:5px;font-size:13px;color:var(--text)}
+.dbtn:hover{background:var(--rise)}.dbtn small{display:block;color:var(--mute);font-size:11.5px}
+.dbtn.primary{background:var(--brass);color:var(--brass-ink);font-weight:700}.dbtn.primary:hover{background:#f0c67b}.dbtn.primary small{color:#5b4316}
+.screens{display:grid;grid-template-columns:1fr 1fr;gap:5px}.screens .dbtn{margin:0}
+.side textarea{width:100%;height:82px;background:#1d1727;border:1px solid var(--line);border-radius:8px;padding:9px;font:12px var(--mono);color:var(--text)}
+.log{font-size:12.5px}
+.logitem{border-top:1px solid #2a2236;padding:9px 0;color:var(--text)}.logitem p{margin:3px 0 0;color:var(--mute);font:11px/1.45 var(--mono);overflow-wrap:anywhere}
+.tag{display:inline-block;font-weight:700;font-size:11px;padding:1px 6px;border-radius:4px;background:var(--rise2);color:var(--mute);margin-right:6px}
+.tag.pending{background:var(--brass);color:var(--brass-ink)}.tag.logged{background:#1d4a3c;color:var(--in)}
+.link{color:var(--brass);text-decoration:underline;font-size:12px}
+
+.phone{width:100%;max-width:396px;height:824px;background:var(--bg);border-radius:38px;box-shadow:0 0 0 1px #3a3047,0 0 0 8px #07050b,0 30px 70px #000a;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.status{display:flex;justify-content:space-between;padding:12px 26px 0;font-size:12px;font-weight:700;color:var(--mute)}
+.scroll{flex:1;overflow-y:auto;padding:4px 18px 28px;scrollbar-width:none}
+.scroll.navpad{padding-bottom:92px}
+.top{display:flex;align-items:center;min-height:54px;gap:10px}
+.top h2{font:700 26px/1.1 var(--display);letter-spacing:-.02em;margin:0;flex:1;overflow-wrap:anywhere}
+.top.small h2{font-size:18px;letter-spacing:-.01em}
+.round{width:40px;height:40px;border-radius:50%;background:var(--rise);display:grid;place-items:center;flex:none;color:var(--text)}
+.tnum{font-variant-numeric:tabular-nums}
+.amt{font-family:var(--display);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.out{color:var(--out)}.in{color:var(--in)}
+
+.tabs{position:absolute;left:12px;right:12px;bottom:12px;height:62px;display:grid;grid-template-columns:repeat(5,1fr);background:#2c2339f2;border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(10px)}
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:700;color:var(--mute)}
+.tabs button.on{color:var(--brass)}
+.fab{position:absolute;right:18px;bottom:88px;width:54px;height:54px;border-radius:18px;background:var(--brass);color:var(--brass-ink);display:grid;place-items:center;box-shadow:0 8px 22px #0009}
+
+.hero{padding:6px 0 18px}
+.hero .lbl{font-size:14px;color:var(--mute)}
+.hero .big{font:700 52px/1.05 var(--display);letter-spacing:-.04em;font-variant-numeric:tabular-nums;margin:2px 0 16px}
+.ribbon{display:flex;height:16px;gap:3px}.ribbon i{display:block;border-radius:4px;min-width:3px}
+.ribbon .s{background:var(--out)}.ribbon .u{background:var(--hatch);outline:1px solid var(--brass);outline-offset:-1px}.ribbon .l{background:var(--in)}
+.legend{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;margin-top:12px;font-size:12px;color:var(--mute)}
+.legend b{display:block;color:var(--text);font:700 16px var(--display);font-variant-numeric:tabular-nums}
+.alert{display:flex;align-items:center;gap:14px;width:100%;background:var(--rise);border-radius:18px;overflow:hidden;margin-bottom:6px;padding:0 14px 0 0;min-height:76px}
+.alert::before{content:"";align-self:stretch;width:18px;background:var(--hatch);flex:none}
+.alert .m{flex:1;padding:12px 0}.alert b{display:block;font:700 17px/1.2 var(--display);color:var(--text)}.alert .m>span{font-size:13px;color:var(--mute)}
+.alert.off::before{background:var(--rise2)}
+.sec{display:flex;justify-content:space-between;align-items:baseline;margin:22px 0 8px}.sec h3{font:700 16px var(--display);margin:0}
+.sec button{font-size:13px;color:var(--brass);font-weight:700}
+.panel{background:var(--rise);border-radius:18px;padding:2px 14px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:12px;width:100%;padding:12px 0;border-bottom:1px solid #352b45}
+.panel>.row:last-child,.panel>:last-child>.row{border-bottom:0}
+.row .m{flex:1;min-width:0}.row .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .s{font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .a{font:700 15px var(--display);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.tile{width:38px;height:38px;border-radius:13px;display:grid;place-items:center;flex:none;color:var(--c);background:color-mix(in srgb,var(--c) 20%,transparent)}
+.av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--rise2);font:700 13px var(--display)}
+.day{font-size:13px;font-weight:700;color:var(--mute);margin:18px 0 6px}
+.card{background:var(--rise);border-radius:18px;padding:16px;margin-bottom:10px}.card>b{font:700 17px var(--display);display:block}
+.sms{background:var(--rise2);border-radius:16px 16px 16px 4px;padding:11px 13px;font:12px/1.5 var(--mono);overflow-wrap:anywhere;color:#d9d0e2}
+.sms small{display:block;color:var(--mute);font:700 11.5px var(--sans);margin-bottom:4px}
+.bigamt{font:700 46px/1.05 var(--display);letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin:16px 0 2px}.sub{color:var(--mute);font-size:13.5px}
+.sub b{color:var(--text)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{padding:8px 13px;border-radius:12px;background:var(--rise2);font-size:13px;font-weight:700}
+.chip.on{background:var(--brass);color:var(--brass-ink)}
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.cat{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:11px 3px 9px;border-radius:14px;background:var(--rise);font-size:11.5px;font-weight:700;line-height:1.2;box-shadow:inset 0 0 0 1.5px transparent}
+.cat .tile{width:32px;height:32px;border-radius:11px}
+.cat.on{box-shadow:inset 0 0 0 2px var(--brass);background:var(--rise2)}
+.seg{display:flex;background:var(--rise);border-radius:14px;padding:4px;gap:2px}.seg button{flex:1;text-align:center;padding:9px 3px;border-radius:11px;font-size:13px;font-weight:700;color:var(--mute)}.seg button.on{background:var(--brass);color:var(--brass-ink)}
+label.f{display:block;margin:16px 0 7px;font-size:13px;font-weight:700;color:var(--mute)}
+input.i,select.i,textarea.i{width:100%;padding:12px 13px;border:0;background:var(--rise);border-radius:13px;color-scheme:dark}
+input.i::placeholder{color:#807490}
+input.big{font:700 34px var(--display);padding:10px 13px}
+.card input.i{background:var(--rise2)}
+.btn{display:block;width:100%;text-align:center;padding:14px;background:var(--brass);color:var(--brass-ink);border-radius:15px;font-weight:800;margin-top:14px}
+.btn.alt{background:var(--rise);color:var(--text);font-weight:700}.card .btn.alt{background:var(--rise2)}.btn.mini{display:inline-block;width:auto;padding:10px 15px;margin:0;font-size:13px;border-radius:12px;flex:none}
+.btn:disabled{background:var(--rise2);color:#7d7189;cursor:not-allowed}
+.dock{padding:10px 18px 16px;background:var(--bg);border-top:1px solid #2c2339}.dock .btn{margin:0}
+.acts{display:flex;justify-content:space-between;margin-top:10px}.acts button{font-size:13px;font-weight:700;color:var(--mute);padding:3px}
+.check{display:flex;gap:10px;align-items:center;font-size:13.5px;margin-top:12px}
+.check input,.row input[type=checkbox]{width:20px;height:20px;accent-color:var(--brass);flex:none}
+.switch{appearance:none;width:46px!important;height:28px!important;border-radius:14px;background:var(--rise2);position:relative;cursor:pointer;margin:0;transition:background .15s}.switch::after{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;border-radius:50%;background:var(--text);transition:left .15s}.switch:checked{background:var(--brass)}.switch:checked::after{left:21px;background:var(--brass-ink)}
+.hint{background:#3b2f25;color:#f2dfbd;border-radius:13px;padding:11px 13px;font-size:13px;margin-top:12px}.hint b{color:#fff3da}
+.smallbatch{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 12px;background:#3b2f25;color:#f2dfbd;border-radius:13px;padding:10px 13px;font-size:13px}
+.bar{height:8px;background:var(--rise2);border-radius:4px;overflow:hidden;margin-top:7px}.bar i{display:block;height:100%;border-radius:4px}
+.owed{display:flex;gap:3px;height:12px;margin:14px 0 4px}.owed i{display:block;border-radius:3px;min-width:3px}.owed .p{background:var(--in)}.owed .h{background:var(--hatch);outline:1px solid var(--brass);outline-offset:-1px}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:7px;background:var(--rise2);color:var(--mute);white-space:nowrap}
+.pill.due{background:#5a2a2f;color:var(--out)}.pill.warn{background:#46361c;color:var(--brass)}.pill.ok{background:#1d4a3c;color:var(--in)}
+.toast{position:absolute;left:14px;right:14px;bottom:86px;background:var(--text);color:var(--bg);font-weight:700;padding:12px 14px;border-radius:14px;font-size:13px;z-index:5;box-shadow:0 8px 24px #000a}
+.ticks{display:flex;gap:4px;margin:0 0 14px}.ticks i{flex:1;height:4px;border-radius:2px;background:var(--rise2)}.ticks i.done{background:var(--brass)}
+.splash{height:100%;display:flex;flex-direction:column;justify-content:center;gap:14px}
+.splash h2{font:700 62px/1 var(--display);letter-spacing:-.04em;margin:0}
+.sweep{height:14px;border-radius:4px;background:var(--hatch);background-size:200% 100%;animation:sweep 1.2s linear both;transform-origin:left}
+@keyframes sweep{from{transform:scaleX(.04)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.cols{display:flex;align-items:flex-end;gap:14px;height:130px;margin-top:12px}.cols div{flex:1;font-size:12px;color:var(--mute);display:flex;flex-direction:column;justify-content:flex-end;height:100%}.cols i{display:block;background:var(--rise2);border-radius:8px 8px 3px 3px;margin-bottom:6px}.cols .now i{background:var(--brass)}.cols b{color:var(--text);font:700 15px var(--display);display:block}
+@media (max-width:1100px){.stage{grid-template-columns:minmax(0,396px)}.phone{order:-1}}
+@media (max-width:440px){.stage{padding:12px 16px}.phone{height:88vh;min-height:640px}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="side">
+    <h1>Kaasu</h1>
+    <p>Throwaway prototype of an offline budget tracker. Android SMS reading is simulated here. Changes last until you reload.</p>
+    <h2>Try the core flow</h2>
+    <button class="dbtn primary" data-a="reopen">Close and reopen the app<small style="color:#4d3a10">Scans the inbox, then asks about missed payments</small></button>
+    <h2>A message arrives</h2>
+    <div id="presets"></div>
+    <h2>Test your own bank SMS</h2>
+    <textarea id="custom" placeholder="Paste a real message. Remove account details if sharing this page."></textarea>
+    <button class="dbtn" data-a="custom">Run through parser</button>
+    <p id="customOut"></p>
+    <h2>Jump to a screen</h2>
+    <div class="screens" id="jump"></div>
+    <button class="dbtn" style="margin-top:12px" data-a="reset">Reset demo data</button>
+  </aside>
+  <main class="phone" id="phone"></main>
+  <aside class="side">
+    <h2 style="margin-top:0">Live state</h2>
+    <div id="counts" class="log"></div>
+    <h2>SMS log and parser result</h2>
+    <p>Every message the app saw, including the ones it chose to skip.</p>
+    <div id="log" class="log"></div>
+  </aside>
+</div>
+<script>
+const TODAY='2026-11-07';
+const CATS=[['food','Food & tea','#ff9d5c',6000],['groc','Groceries','#b9cf5b',5000],['trav','Travel','#62c3e6',3000],['bill','Rent & bills','#a897ff',18000],['subs','Subscriptions','#f283bb',1500],['shop','Shopping','#e8c04f',4000],['health','Health','#5fdcb5',2000],['fun','Going out','#ff7f78',2500],['misc','Other','#b4adbd',2000]]
+  .map(([id,name,color,budget])=>({id,name,color,budget,kind:'out'}))
+  .concat([['sal','Salary','#74dcb9'],['free','Freelance','#8fe0a0'],['refund','Refund','#8ec9b4'],['gift','Gift & other','#c4d48f']].map(([id,name,color])=>({id,name,color,kind:'in'})));
+const PRESETS=[
+ ['₹50 tea, paid and forgotten','VM-HDFCBK','Rs.50.00 debited from a/c XX4821 to raju.teastall@okaxis on 07-11-26. UPI Ref 631188200451. Not you? Call 1800.'],
+ ['Same ₹50 from the UPI app','PAYAPP','Sent Rs.50 to raju.teastall@okaxis. UPI Ref No 631188200451.'],
+ ['Arun repays ₹1,000','AX-SBIINB','INR 1,000.00 credited to A/c XX4821 from ARUN KUMAR on 07-11-26. UPI Ref 631188200777.'],
+ ['Netflix renews','JD-ICICIB','Rs 649 spent on card XX9012 at NETFLIX on 07-Nov. Ref 912233445566.'],
+ ['Payment failed','VM-HDFCBK','Your UPI payment of Rs.300 to swiggy@axis has failed. Any amount debited will be refunded.'],
+ ['OTP message','VM-HDFCBK','123456 is your OTP for a payment of Rs.2,000. Do not share it with anyone.'],
+];
+
+function parse(raw){
+  const noise=why=>({v:'noise',why});
+  if(/\botp\b|one.?time pass|verification code/i.test(raw))return noise('OTP, money has not moved');
+  if(/\b(failed|declined|unsuccessful)\b/i.test(raw))return noise('Failed payment');
+  if(/will be debited|collect request|has requested|payment due|due on|pre-?approved|\boffer\b/i.test(raw))return noise('Request, bill or promo. Money has not moved');
+  const am=raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  if(!am)return noise('No amount found');
+  const amt=parseFloat(am[1].replace(/,/g,''));
+  if(!(amt>0))return noise('No amount found');
+  const ci=raw.search(/\b(credited|received|refund(ed)?|reversed|deposited)\b/i),di=raw.search(/\b(debited|sent|spent|paid|withdrawn|purchase)\b/i);
+  if(ci<0&&di<0)return noise('No credit or debit wording');
+  const type=(di>=0&&(ci<0||di<ci))?'out':'in';
+  const ref=(raw.match(/(?:ref(?:erence)?(?:\s*no\.?)?|rrn|txn(?:\s*id)?|upi)[:.\s#-]*(\d{6,})/i)||[])[1]||null;
+  const acct=(raw.match(/(?:a\/c|acct|account|card)\s*(?:no\.?\s*)?[x*.]*(\d{3,4})/i)||[])[1]||null;
+  const re=type==='out'?/\b(?:to|at)\s+(?:vpa\s+)?([A-Za-z0-9@._& -]{2,40}?)(?=\s+(?:on|ref|upi|via|not)\b|[.,;]\s|[.,;]?\s*$)/gi:/\bfrom\s+(?:vpa\s+)?([A-Za-z0-9@._& -]{2,40}?)(?=\s+(?:on|ref|upi|via|not)\b|[.,;]\s|[.,;]?\s*$)/gi;
+  let payee=null;for(const m of raw.matchAll(re)){if(!/^(a\/?c|acct|account|your)\b/i.test(m[1])){payee=m[1].trim();break}}
+  return{v:'txn',amt,type,ref,acct,payee:payee||'Unknown payee'};
+}
+const pretty=p=>{if(!p)return'Unknown';let s=p.split('@')[0].replace(/[._]/g,' ').replace(/\d+$/,'').trim();return s.replace(/\w\S*/g,w=>w[0].toUpperCase()+w.slice(1).toLowerCase())};
+
+let S,uid=100;
+function seed(){
+  S={screen:'home',stack:[],f:{},rid:null,filter:'all',q:'',toast:null,subTab:'open',permission:true,threshold:100,
+   rules:{'swiggy':'food','bmtc':'trav'},
+   txns:[
+    ['t1','in',62000,'sal','Salary','2026-11-01','manual'],['t2','out',14000,'bill','Rent','2026-11-01','manual'],
+    ['t3','out',2140,'groc','Big Basket','2026-11-02','sms'],['t4','out',380,'food','Swiggy','2026-11-03','sms'],['t5','out',60,'trav','Bmtc','2026-11-03','sms'],
+    ['t6','out',129,'subs','Spotify','2026-11-04','sms','s2'],['t7','out',1250,'fun','Pvr Cinemas','2026-11-04','manual'],['t8','out',899,'health','Apollo Pharmacy','2026-11-05','sms'],['t9','in',4500,'free','Logo Work','2026-11-05','manual'],
+    ['t0','out',5000,'lent','Lent to Arun','2026-09-20','manual'],['t10','out',2100,'shop','Decathlon','2026-10-18','sms'],['t11','out',9000,'food','October food','2026-10-30','manual'],['t12','in',62000,'sal','Salary','2026-10-01','manual'],['t13','out',14000,'bill','Rent','2026-10-01','manual']
+   ].map(([id,type,amt,cat,payee,date,src,subId])=>({id,type,amt,cat,payee,date,src,subId,note:''})),
+   subs:[
+    {id:'s1',name:'Netflix',amt:649,cycle:'Monthly',next:'2026-11-07',cat:'subs',match:'netflix',active:true},
+    {id:'s2',name:'Spotify',amt:129,cycle:'Monthly',next:'2026-12-04',cat:'subs',match:'spotify',active:true},
+    {id:'s3',name:'Gym',amt:1500,cycle:'Monthly',next:'2026-11-03',cat:'health',match:'cultfit',active:true},
+    {id:'s4',name:'iCloud 200 GB',amt:219,cycle:'Monthly',next:'2026-11-22',cat:'subs',match:'apple',active:true},
+    {id:'s5',name:'Domain renewal',amt:1100,cycle:'Yearly',next:'2027-03-12',cat:'bill',match:'namecheap',active:true},
+    {id:'s6',name:'Prime Video',amt:299,cycle:'Monthly',next:'2026-11-30',cat:'subs',match:'prime',active:false}],
+   debts:[
+    {id:'d1',person:'Arun Kumar',match:'arun',note:'Bike repair',nextAsk:'2026-11-07',events:[{k:'lent',date:'2026-09-20',amt:5000},{k:'asked',date:'2026-10-15'},{k:'repaid',date:'2026-10-20',amt:1500}]},
+    {id:'d2',person:'Priya S',match:'priya',note:'Goa trip advance',nextAsk:'2026-11-04',events:[{k:'lent',date:'2026-10-02',amt:3200}]},
+    {id:'d3',person:'Karthik',match:'karthik',note:'Lunch and cab',nextAsk:'2026-11-21',events:[{k:'lent',date:'2026-11-01',amt:850}]},
+    {id:'d4',person:'Divya',match:'divya',note:'Concert ticket',nextAsk:'2026-10-10',events:[{k:'lent',date:'2026-08-30',amt:1800},{k:'repaid',date:'2026-10-02',amt:1800}]}],
+   sms:[]};
+  [['VM-HDFCBK','Rs.30.00 debited from a/c XX4821 to murugan.stores@oksbi on 05-11-26. UPI Ref 631188100101.','2026-11-05','18:12'],
+   ['VM-HDFCBK','Rs.50.00 debited from a/c XX4821 to raju.teastall@okaxis on 06-11-26. UPI Ref 631188100202.','2026-11-06','10:40'],
+   ['VM-HDFCBK','Your UPI payment of Rs.450 to zomato@axis has failed.','2026-11-06','13:02'],
+   ['VM-HDFCBK','Rs.80.00 debited from a/c XX4821 to auto.selvam@ybl on 06-11-26. UPI Ref 631188100303.','2026-11-06','19:25'],
+   ['PAYAPP','Sent Rs.80 to auto.selvam@ybl. UPI Ref No 631188100303.','2026-11-06','19:25'],
+   ['AX-SBIINB','INR 1,500.00 credited to A/c XX4821 from ARUN KUMAR on 06-11-26. UPI Ref 631188100404.','2026-11-06','21:10'],
+   ['JD-ICICIB','Rs 649 spent on card XX9012 at NETFLIX on 07-Nov. Ref 912200112233.','2026-11-07','06:00'],
+   ['VM-HDFCBK','Rs.2,000.00 debited from a/c XX4821 to priya.s@okhdfc on 07-11-26. UPI Ref 631188100505.','2026-11-07','08:31']
+  ].forEach(([from,raw,date,time])=>ingest(from,raw,date,time));
+}
+function ingest(from,raw,date=TODAY,time='09:41'){
+  const p=parse(raw);let status='pending',why='';
+  if(p.v==='noise'){status='noise';why=p.why}
+  else if(p.ref&&S.sms.some(m=>m.p.ref===p.ref)){status='dupe';why='Same reference as an earlier message'}
+  else if(!p.ref&&S.sms.some(m=>m.p.v==='txn'&&m.p.amt===p.amt&&m.p.type===p.type&&m.date===date&&m.time===time)){status='dupe';why='Same amount and time, no reference to confirm. Check this rule.'}
+  const m={id:'m'+(++uid),from,raw,date,time,p,status,why};S.sms.unshift(m);return m;
+}
+
+const cat=id=>CATS.find(c=>c.id===id)||{name:id==='lent'?'Lent to friend':id==='repay'?'Debt repaid':'Uncategorised',color:'#b4adbd'};
+const inr=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
+const D=s=>new Date(s+'T00:00:00');
+const dd=s=>D(s).toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+const diff=s=>Math.round((D(s)-D(TODAY))/864e5);
+const addDays=(s,n)=>{const d=D(s);d.setDate(d.getDate()+n);return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const addMonth=(s,n=1)=>{const d=D(s);const day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+n);const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(day,last));return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const rel=s=>{const n=diff(s);return n===0?'today':n===1?'tomorrow':n===-1?'yesterday':n<0?-n+' days ago':'in '+n+' days'};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pending=()=>S.sms.filter(m=>m.status==='pending').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+const monthT=(mo='2026-11')=>S.txns.filter(t=>t.date.startsWith(mo));
+const spent=(mo)=>monthT(mo).filter(t=>t.type==='out'&&t.cat!=='lent').reduce((a,t)=>a+t.amt,0);
+const income=(mo)=>monthT(mo).filter(t=>t.type==='in'&&t.cat!=='repay').reduce((a,t)=>a+t.amt,0);
+const debtLeft=d=>d.events.reduce((a,e)=>a+(e.k==='lent'?e.amt:e.k==='repaid'?-e.amt:0),0);
+const debtTotal=d=>d.events.filter(e=>e.k==='lent').reduce((a,e)=>a+e.amt,0);
+const openDebts=()=>S.debts.filter(d=>debtLeft(d)>0).sort((a,b)=>a.nextAsk.localeCompare(b.nextAsk));
+const monthlySub=s=>s.cycle==='Yearly'?s.amt/12:s.amt;
+const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const findSub=p=>S.subs.find(s=>s.active&&norm(p).includes(norm(s.match)));
+const findDebt=p=>openDebts().find(d=>norm(p).includes(norm(d.match)));
+const ruleFor=p=>{const n=norm(pretty(p));for(const k in S.rules)if(n.includes(norm(k)))return S.rules[k];return null};
+const subState=s=>{if(!s.active)return['Paused',''];const n=diff(s.next);if(n<0)return['No charge seen','warn'];if(n===0)return['Due today','warn'];if(n<=7)return['Due '+rel(s.next),''];return[dd(s.next),'']};
+
+function go(screen,f={}){S.stack.push(S.screen);S.screen=screen;S.f=f;render()}
+function back(fallback='home'){S.screen=S.stack.pop()||fallback;S.f={};render()}
+function tab(screen){S.stack=[];S.screen=screen;S.f={};render()}
+function toast(t){S.toast=t;clearTimeout(toast.h);toast.h=setTimeout(()=>{S.toast=null;render()},2800)}
+function startReview(){const p=pending();if(!p.length){S.screen='home';S.stack=[];S.f={};return render()}S.screen='review';S.rid=S.rid&&p.some(m=>m.id===S.rid)?S.rid:p[0].id;initReview();render()}
+function initReview(){
+  const m=S.sms.find(x=>x.id===S.rid);if(!m)return;const{type,payee}=m.p;
+  const sub=type==='out'&&findSub(payee),debt=findDebt(payee),rule=ruleFor(payee);
+  S.f={purpose:sub?'sub':type==='in'?(debt?'repaid':'income'):(debt?'lent':'expense'),cat:rule||(sub?sub.cat:null),note:'',remember:false,subId:sub?sub.id:null,debtId:debt?debt.id:'new',person:type==='out'&&/^[a-z]+\.[a-z]+@/i.test(payee)?'':'',ask:addDays(TODAY,14),ruleHit:!!rule};
+}
+function addTxn(t){const x={id:'t'+(++uid),note:'',...t};S.txns.push(x);return x}
+function logSms(m,f){
+  const{amt,type,payee}=m.p,name=pretty(payee);
+  if(f.purpose==='lent'){
+    let d=S.debts.find(x=>x.id===f.debtId);
+    if(!d){d={id:'d'+(++uid),person:f.person.trim(),match:norm(pretty(payee)),note:f.note,nextAsk:f.ask,events:[]};S.debts.push(d)}
+    d.events.push({k:'lent',date:m.date,amt});if(f.debtId!=='new'&&f.ask)d.nextAsk=f.ask;
+    addTxn({type:'out',amt,cat:'lent',payee:'Lent to '+d.person,date:m.date,src:'sms',smsId:m.id,debtId:d.id,note:f.note});
+  }else if(f.purpose==='repaid'){
+    const d=S.debts.find(x=>x.id===f.debtId);const applied=Math.min(amt,debtLeft(d));
+    d.events.push({k:'repaid',date:m.date,amt:applied});
+    addTxn({type:'in',amt,cat:'repay',payee:d.person+' repaid',date:m.date,src:'sms',smsId:m.id,debtId:d.id,note:f.note});
+    if(amt>applied)toast(`${inr(amt-applied)} more than was owed. Log the extra separately.`);
+  }else if(f.purpose==='sub'){
+    const s=S.subs.find(x=>x.id===f.subId);s.next=s.cycle==='Yearly'?addMonth(s.next,12):addMonth(s.next);
+    addTxn({type:'out',amt,cat:s.cat,payee:s.name,date:m.date,src:'sms',smsId:m.id,subId:s.id,note:s.amt!==amt?`Price was ${inr(s.amt)}`:f.note});s.amt=amt;
+  }else{
+    addTxn({type,amt,cat:f.cat,payee:name,date:m.date,src:'sms',smsId:m.id,note:f.note});
+    if(f.remember)S.rules[name]=f.cat;
+  }
+  m.status='logged';
+}
+const reviewReady=(f,m)=>{if(f.purpose==='lent')return f.debtId!=='new'||f.person.trim();if(f.purpose==='repaid')return !!f.debtId&&f.debtId!=='new';if(f.purpose==='sub')return!!f.subId;return!!f.cat};
+
+const A={
+ back(){back()},tab(d){tab(d.to)},go(d){go(d.to,d.id?{id:d.id}:{})},
+ startReview(){S.rid=null;startReview()},
+ reopen(){S.screen='splash';S.stack=[];S.f={};render();setTimeout(()=>{if(S.screen!=='splash')return;if(!S.permission){tab('home');return}S.rid=null;if(pending().length)startReview();else{tab('home');toast('Inbox scanned. Nothing new.')}},1300)},
+ finishOnboard(){S.permission=true;A.reopen()},denyOnboard(){S.permission=false;tab('home')},
+ preset(d){const[,from,raw]=PRESETS[+d.i];const m=ingest(from,raw);toast(m.status==='pending'?'New payment. It is waiting for you on Home.':m.status==='dupe'?'Duplicate skipped':'Skipped: '+m.why);render()},
+ custom(){const raw=document.getElementById('custom').value.trim();if(!raw)return;const m=ingest('PASTED',raw);const p=m.p;document.getElementById('customOut').textContent=m.status==='pending'?`Read as ${p.type==='out'?'debit':'credit'} of ${inr(p.amt)}, payee "${p.payee}", ref ${p.ref||'none'}. Added to the review queue.`:`Skipped: ${m.why}`;render()},
+ reset(){seed();render()},
+ set(d){S.f[d.k]=d.v;render()},
+ toggle(d){S.f[d.k]=!S.f[d.k];render()},
+ filter(d){S.filter=d.v;render()},
+ logIt(){const m=S.sms.find(x=>x.id===S.rid),amt=m.p.amt;logSms(m,S.f);const n=pending();S.rid=null;if(!S.toast)toast(inr(amt)+' logged');if(n.length)startReview();else{tab('home');}},
+ later(){const p=pending(),i=p.findIndex(m=>m.id===S.rid);if(i===p.length-1){S.rid=null;tab('home');toast('Still waiting. They stay on Home.');return}S.rid=p[i+1].id;initReview();render()},
+ notTxn(){const m=S.sms.find(x=>x.id===S.rid);m.status='ignored';m.why='You marked it as not a real spend';S.rid=null;toast('Ignored. It stays in the SMS log.');pending().length?startReview():tab('home')},
+ restore(d){const m=S.sms.find(x=>x.id===d.id);m.status='pending';m.why='';render()},
+ forceTxn(d){const m=S.sms.find(x=>x.id===d.id);m.status='pending';m.why='';render()},
+ bulkOpen(){const s=pending().filter(m=>m.p.type==='out'&&m.p.amt<=S.threshold);go('bulk',{sel:Object.fromEntries(s.map(m=>[m.id,true])),cat:null})},
+ bulkTog(d){S.f.sel[d.id]=!S.f.sel[d.id];render()},
+ bulkLog(){const ids=Object.keys(S.f.sel).filter(k=>S.f.sel[k]);let tot=0;ids.forEach(id=>{const m=S.sms.find(x=>x.id===id);tot+=m.p.amt;logSms(m,{purpose:'expense',cat:S.f.cat,note:S.f.note||''})});toast(`${ids.length} payments, ${inr(tot)} logged`);S.rid=null;pending().length?startReview():tab('home')},
+ saveAdd(){const f=S.f,amt=parseFloat(f.amt);if(!(amt>0)||!f.cat)return toast('Add an amount and a category');addTxn({type:f.type||'out',amt,cat:f.cat,payee:f.payee||cat(f.cat).name,date:f.date||TODAY,src:'manual',note:f.note||''});back('activity');toast('Saved')},
+ txnCat(d){const t=S.txns.find(x=>x.id===S.f.id);t.cat=d.v;render()},
+ txnNote(){const t=S.txns.find(x=>x.id===S.f.id);t.note=S.f.note??t.note;toast('Saved');back('activity')},
+ txnDel(){const i=S.txns.findIndex(x=>x.id===S.f.id),t=S.txns[i];S.txns.splice(i,1);if(t.smsId){const m=S.sms.find(x=>x.id===t.smsId);if(m)m.status='pending'}back('activity');toast(t.smsId?'Deleted. The SMS went back to review.':'Deleted')},
+ saveSub(){const f=S.f,amt=parseFloat(f.amt);if(!f.name||!(amt>0)||!f.next)return toast('Name, amount and next charge are needed');S.subs.push({id:'s'+(++uid),name:f.name,amt,cycle:f.cycle||'Monthly',next:f.next,cat:f.cat||'subs',match:f.match||f.name,active:true});back('subs');toast('Subscription added')},
+ subToggle(){const s=S.subs.find(x=>x.id===S.f.id);s.active=!s.active;render()},
+ subPaid(){const s=S.subs.find(x=>x.id===S.f.id);addTxn({type:'out',amt:s.amt,cat:s.cat,payee:s.name,date:TODAY,src:'manual',subId:s.id});s.next=s.cycle==='Yearly'?addMonth(s.next,12):addMonth(s.next);toast('Logged by hand');render()},
+ subSkip(){const s=S.subs.find(x=>x.id===S.f.id);s.next=s.cycle==='Yearly'?addMonth(s.next,12):addMonth(s.next);toast('Skipped to '+dd(s.next));render()},
+ subDel(){S.subs=S.subs.filter(x=>x.id!==S.f.id);back('subs');toast('Removed')},
+ saveDebt(){const f=S.f,amt=parseFloat(f.amt);if(!f.person||!(amt>0)||!f.ask)return toast('Name, amount and ask-on date are needed');const d={id:'d'+(++uid),person:f.person,match:f.person.split(' ')[0],note:f.note||'',nextAsk:f.ask,events:[{k:'lent',date:f.date||TODAY,amt}]};S.debts.push(d);addTxn({type:'out',amt,cat:'lent',payee:'Lent to '+f.person,date:f.date||TODAY,src:'manual',debtId:d.id});back('debts');toast('Debt added')},
+ asked(d){const x=S.debts.find(y=>y.id===S.f.id);x.events.push({k:'asked',date:TODAY});x.nextAsk=addDays(TODAY,+d.days);toast('Next reminder '+dd(x.nextAsk));render()},
+ snooze(d){const x=S.debts.find(y=>y.id===S.f.id);x.nextAsk=addDays(TODAY,+d.days);toast('Moved to '+dd(x.nextAsk));render()},
+ setAsk(){const x=S.debts.find(y=>y.id===S.f.id);if(S.f.pick){x.nextAsk=S.f.pick;toast('Next reminder '+dd(x.nextAsk));render()}},
+ repay(){const x=S.debts.find(y=>y.id===S.f.id),a=parseFloat(S.f.rep);if(!(a>0))return toast('Enter an amount');if(a>debtLeft(x))return toast('That is more than '+x.person+' owes');x.events.push({k:'repaid',date:TODAY,amt:a});addTxn({type:'in',amt:a,cat:'repay',payee:x.person+' repaid',date:TODAY,src:'manual',debtId:x.id});S.f.rep='';toast(debtLeft(x)===0?'Settled in full':inr(a)+' recorded');render()},
+ copyAsk(){toast('Message copied. Share it from any app.')},
+ togglePerm(){S.permission=!S.permission;render()},
+ delRule(d){delete S.rules[d.k];render()},
+};
+
+const IC={home:'M3 11l9-8 9 8M5 10v10h14V10',list:'M4 6h16M4 12h16M4 18h10',repeat:'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',people:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7M18 15c2.500.7 4 2.800 4 6',chart:'M4 20V10M10 20V4M16 20v-7M22 20H2',gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',plus:'M12 5v14M5 12h14',back:'M15 5l-7 7 7 7',close:'M6 6l12 12M18 6L6 18',next:'M9 5l7 7-7 7',msg:'M21 12a8 8 0 0 1-12 7l-6 2 2-6a8 8 0 1 1 16-3z',
+food:'M7 3v8a3 3 0 0 0 3 3v7M4 3v5M10 3v5M17 3c-2 2-3 5-3 8h3v10',groc:'M6 7h12l1 14H5L6 7zM9 10V6a3 3 0 0 1 6 0v4',trav:'M5 16V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM5 12h14M8 18v3M16 18v3',bill:'M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6',subs:'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',shop:'M4 8h16l-1 13H5L4 8zM8 8l4-5 4 5',health:'M12 21s-8-5-8-11a4.500 4.500 0 0 1 8-3 4.500 4.500 0 0 1 8 3c0 6-8 11-8 11z',fun:'M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4V7zM14 7v10',misc:'M5 12h.01M12 12h.01M19 12h.01',sal:'M3 7h18v12H3zM3 11h18M16 15h2',free:'M12 3l2.500 6 6.500.5-5 4.200 1.500 6.300-5.500-3.500L6.500 20 8 13.700 3 9.500 9.500 9z',refund:'M4 9h11a5 5 0 0 1 0 10H9M4 9l4-4M4 9l4 4',gift:'M4 11h16v10H4zM2 7h20v4H2zM12 7v14M12 7S10 2 7.500 3 9 7 12 7zM12 7s2-5 4.500-4S15 7 12 7z',lent:'M7 17L17 7M9 7h8v8',repay:'M17 7L7 17M15 17H7V9'};
+const icon=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${IC[n]||IC.misc}"/></svg>`;
+const tile=id=>`<span class="tile" style="--c:${cat(id).color}">${icon(id)}</span>`;
+const initials=n=>esc(n.split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase());
+const nav=()=>`<nav class="tabs">${[['home','Home','home'],['activity','Activity','list'],['subs','Subs','repeat'],['debts','Debts','people'],['insights','Insights','chart']].map(([k,l,ic])=>`<button class="${S.screen===k?'on':''}" data-a="tab" data-to="${k}" ${S.screen===k?'aria-current="page"':''}>${icon(ic,21)}${l}</button>`).join('')}</nav>`;
+const fab=()=>`<button class="fab" data-a="go" data-to="add" aria-label="Add transaction">${icon('plus',26)}</button>`;
+const header=(t,b=true,right='')=>`<div class="top">${b?`<button class="round" data-a="back" aria-label="Back">${icon('back')}</button>`:''}<h2>${t}</h2>${right}</div>`;
+const chips=(type,sel,act='set',k='cat')=>`<div class="cats">${CATS.filter(c=>c.kind===type).map(c=>`<button class="cat ${sel===c.id?'on':''}" data-a="${act}" data-k="${k}" data-v="${c.id}" aria-pressed="${sel===c.id}">${tile(c.id)}${c.name}</button>`).join('')}</div>`;
+const seg=(k,v,opts)=>`<div class="seg">${opts.map(([val,l])=>`<button class="${v===val?'on':''}" data-a="set" data-k="${k}" data-v="${val}">${l}</button>`).join('')}</div>`;
+const txRow=t=>`<button class="row" data-a="go" data-to="txn" data-id="${t.id}">${tile(t.cat)}<span class="m"><div class="t">${esc(t.payee)}</div><div class="s">${t.note?esc(t.note):cat(t.cat).name}</div></span><span class="a ${t.type}">${t.type==='out'?'−':'+'}${inr(t.amt)}</span></button>`;
+const debtRow=d=>{const n=diff(d.nextAsk);return`<button class="row" data-a="go" data-to="debt" data-id="${d.id}"><span class="av">${initials(d.person)}</span><span class="m"><div class="t">${esc(d.person)}</div><div class="s">${esc(d.note)}</div></span><span style="text-align:right"><div class="a">${inr(debtLeft(d))}</div><span class="pill ${n<=0?'due':''}">${n===0?'Ask today':n<0?`Ask, ${-n}d late`:'Ask '+dd(d.nextAsk)}</span></span></button>`};
+const subRow=s=>{const[l,c]=subState(s);return`<button class="row" data-a="go" data-to="sub" data-id="${s.id}" ${s.active?'':'style="opacity:.55"'}><span class="av">${initials(s.name)}</span><span class="m"><div class="t">${esc(s.name)}</div><div class="s">${s.cycle}</div></span><span style="text-align:right"><div class="a">${inr(s.amt)}</div><span class="pill ${c}">${l}</span></span></button>`};
+
+const V={
+ splash(){return`<div class="scroll"><div class="splash"><h2>Kaasu</h2><div class="sweep"></div><div class="sub">Checking new messages on this phone</div></div></div>`},
+ onboard(){return`<div class="scroll">${header('Catch every payment',false)}
+  <p class="sub" style="font-size:15px">Kaasu reads bank and UPI messages, so a small payment never slips past you.</p>
+  <div class="sms"><small>VM-HDFCBK</small>Rs.50.00 debited from a/c XX4821 to raju.teastall@okaxis</div>
+  <div class="hint" style="margin-bottom:16px"><b>Then it asks:</b> ₹50 to Raju Teastall. What was this for?</div>
+  <div class="card"><b>Stays on this phone</b><p class="sub" style="margin:6px 0 0">No account, no cloud and no internet permission. OTPs and promos are skipped.</p></div>
+  <button class="btn" data-a="finishOnboard">Allow SMS access</button><button class="btn alt" data-a="denyOnboard" style="margin-top:8px">Log by hand instead</button></div>`},
+ home(){const p=pending(),out=p.filter(m=>m.p.type==='out').reduce((a,m)=>a+m.p.amt,0),cin=p.filter(m=>m.p.type==='in').reduce((a,m)=>a+m.p.amt,0),inc=income(),sp=spent(),left=inc-sp-out,base=Math.max(inc,sp+out,1),due=openDebts().filter(d=>diff(d.nextAsk)<=0),up=S.subs.filter(s=>s.active&&diff(s.next)<=10).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,3),rec=[...monthT()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
+  return`<div class="scroll navpad">${header('November',false,`<button class="round" data-a="go" data-to="settings" aria-label="Settings">${icon('gear')}</button>`)}
+  <div class="hero"><div class="lbl">Left this month</div><div class="big ${left<0?'out':''}">${left<0?'−':''}${inr(Math.abs(left))}</div>
+   <div class="ribbon" role="img" aria-label="Income split into spent, unlogged and left"><i class="s" style="flex:${sp/base}"></i>${out?`<i class="u" style="flex:${out/base}"></i>`:''}${left>0?`<i class="l" style="flex:${left/base}"></i>`:''}</div>
+   <div class="legend"><div><b>${inr(inc)}</b>Income</div><div><b>${inr(sp)}</b>Spent</div><div><b>${inr(out)}</b>Unlogged</div></div></div>
+  ${!S.permission?`<button class="alert off" data-a="go" data-to="settings"><span class="m"><b>SMS tracking is off</b><span>Forgotten payments will be missed</span></span>${icon('next')}</button>`:''}
+  ${p.length?`<button class="alert" data-a="startReview"><span class="m"><b>${p.length} payment${p.length>1?'s':''} to explain</b><span>${[out?inr(out)+' went out':'',cin?inr(cin)+' came in':''].filter(Boolean).join(', ')}</span></span>${icon('next')}</button>`:''}
+  ${due.length?`<div class="sec"><h3>Ask about money</h3><button data-a="tab" data-to="debts">All debts</button></div><div class="panel">${due.map(debtRow).join('')}</div>`:''}
+  ${up.length?`<div class="sec"><h3>Subscriptions soon</h3><button data-a="tab" data-to="subs">All</button></div><div class="panel">${up.map(subRow).join('')}</div>`:''}
+  <div class="sec"><h3>Recent</h3><button data-a="tab" data-to="activity">All activity</button></div><div class="panel">${rec.map(txRow).join('')}</div></div>${fab()}${nav()}`},
+ review(){const p=pending(),m=S.sms.find(x=>x.id===S.rid),f=S.f;if(!m)return'';const i=p.findIndex(x=>x.id===m.id),isOut=m.p.type==='out',small=p.filter(x=>x.p.type==='out'&&x.p.amt<=S.threshold).length,name=pretty(m.p.payee),sub=S.subs.find(s=>s.id===f.subId),debts=openDebts(),picked=S.debts.find(d=>d.id===f.debtId);
+  const opts=isOut?[['expense','Expense'],...(sub?[['sub','Subscription']]:[]),['lent','Lent to friend']]:[['income','Income'],...(debts.length?[['repaid','Debt repaid']]:[])];
+  return`<div class="scroll"><div class="top small"><button class="round" data-a="tab" data-to="home" aria-label="Close">${icon('close')}</button><h2>What was this for?</h2><span class="sub tnum">${i+1} of ${p.length}</span></div>
+  <div class="ticks">${p.map((_,n)=>`<i class="${n<=i?'done':''}"></i>`).join('')}</div>
+  ${small>=2?`<button class="smallbatch" data-a="bulkOpen"><span style="flex:1"><b>${small} small payments under ${inr(S.threshold)}?</b> Log them together</span>${icon('next',18)}</button>`:''}
+  <div class="sms"><small>${esc(m.from)}, ${dd(m.date)} at ${m.time}</small>${esc(m.raw)}</div>
+  <div class="bigamt ${isOut?'out':'in'}">${isOut?'−':'+'}${inr(m.p.amt)}</div><div class="sub">${isOut?'to':'from'} <b>${esc(name)}</b>${m.p.acct?`, account ${m.p.acct}`:''}</div>
+  <label class="f">This was</label>${seg('purpose',f.purpose,opts)}
+  ${(f.purpose==='expense'||f.purpose==='income')?`<label class="f">Category${f.ruleHit?', from your saved rule':''}</label>${chips(isOut?'out':'in',f.cat)}
+   <label class="check"><input type="checkbox" ${f.remember?'checked':''} data-a="toggle" data-k="remember"> Always use this for ${esc(name)}</label>`:''}
+  ${f.purpose==='sub'&&sub?`<div class="hint">Matches <b>${esc(sub.name)}</b>. Next charge moves to ${dd(addMonth(sub.next,sub.cycle==='Yearly'?12:1))}.${sub.amt!==m.p.amt?` Price changes from ${inr(sub.amt)} to ${inr(m.p.amt)}.`:''}</div>`:''}
+  ${f.purpose==='repaid'?`<label class="f">Who paid back?</label><div class="chips">${debts.map(d=>`<button class="chip ${f.debtId===d.id?'on':''}" data-a="set" data-k="debtId" data-v="${d.id}">${esc(d.person)}, ${inr(debtLeft(d))}</button>`).join('')}</div>${picked?`<div class="hint">${esc(picked.person)} will owe ${inr(Math.max(0,debtLeft(picked)-m.p.amt))} after this.</div>`:''}`:''}
+  ${f.purpose==='lent'?`<label class="f">Lent to</label><div class="chips"><button class="chip ${f.debtId==='new'?'on':''}" data-a="set" data-k="debtId" data-v="new">New person</button>${debts.map(d=>`<button class="chip ${f.debtId===d.id?'on':''}" data-a="set" data-k="debtId" data-v="${d.id}">${esc(d.person)}</button>`).join('')}</div>
+   ${f.debtId==='new'?`<label class="f">Name</label><input class="i" data-bind="person" value="${esc(f.person)}" placeholder="${esc(name)}">`:''}
+   <label class="f">Remind me to ask on</label><input class="i" type="date" data-bind="ask" value="${f.ask}">`:''}
+  <label class="f">Note, if you want one</label><input class="i" data-bind="note" value="${esc(f.note)}" placeholder="Tea with team"></div>
+  <div class="dock"><button class="btn" id="logbtn" data-a="logIt" ${reviewReady(f,m)?'':'disabled'}>Log ${inr(m.p.amt)}</button>
+  <div class="acts"><button data-a="later">Ask me later</button><button data-a="notTxn">Not a real spend</button></div></div>`},
+ bulk(){const f=S.f,ids=Object.keys(f.sel),on=ids.filter(k=>f.sel[k]),tot=on.reduce((a,k)=>a+S.sms.find(m=>m.id===k).p.amt,0);
+  return`<div class="scroll">${header('Small payments')}<p class="sub">Give them one category. Untick anything that was different.</p>
+  <div class="panel">${ids.map(k=>{const m=S.sms.find(x=>x.id===k);return`<label class="row"><input type="checkbox" ${f.sel[k]?'checked':''} data-a="bulkTog" data-id="${k}"><span class="m"><div class="t">${esc(pretty(m.p.payee))}</div><div class="s">${dd(m.date)} at ${m.time}</div></span><span class="a out">−${inr(m.p.amt)}</span></label>`}).join('')}</div>
+  <label class="f">Category</label>${chips('out',f.cat)}<label class="f">Note, if you want one</label><input class="i" data-bind="note" placeholder="Small daily spends"></div>
+  <div class="dock"><button class="btn" data-a="bulkLog" ${on.length&&f.cat?'':'disabled'}>Log ${on.length} for ${inr(tot)}</button></div>`},
+ activity(){let t=[...S.txns].sort((a,b)=>b.date.localeCompare(a.date));if(S.filter==='in'||S.filter==='out')t=t.filter(x=>x.type===S.filter);if(S.filter==='sms')t=t.filter(x=>x.src==='sms');const q=S.q.toLowerCase();if(q)t=t.filter(x=>(x.payee+x.note+cat(x.cat).name).toLowerCase().includes(q));
+  const days=[...new Set(t.map(x=>x.date))];
+  return`<div class="scroll navpad">${header('Activity',false)}<input class="i" id="search" data-q aria-label="Search" placeholder="Search payee, category or note" value="${esc(S.q)}" style="margin-bottom:10px">
+  <div class="chips">${[['all','All'],['out','Money out'],['in','Money in'],['sms','From SMS']].map(([v,l])=>`<button class="chip ${S.filter===v?'on':''}" data-a="filter" data-v="${v}">${l}</button>`).join('')}</div>
+  ${days.length?days.map(d=>`<div class="day">${dd(d)}</div><div class="panel">${t.filter(x=>x.date===d).map(txRow).join('')}</div>`).join(''):'<p class="sub" style="margin-top:20px">No entries match. Try another word or filter.</p>'}</div>${fab()}${nav()}`},
+ add(){const f=S.f,type=f.type||'out';return`<div class="scroll">${header('Add entry')}${seg('type',type,[['out','Money out'],['in','Money in']])}
+  <label class="f">Amount</label><input class="i big tnum" inputmode="decimal" type="number" min="0" data-bind="amt" value="${esc(f.amt)}" placeholder="₹0">
+  <label class="f">Category</label>${chips(type,f.cat)}
+  <label class="f">${type==='out'?'Paid to':'Received from'}</label><input class="i" data-bind="payee" value="${esc(f.payee)}">
+  <label class="f">Date</label><input class="i" type="date" data-bind="date" value="${f.date||TODAY}">
+  <label class="f">Note</label><input class="i" data-bind="note" value="${esc(f.note)}"></div><div class="dock"><button class="btn" data-a="saveAdd">Save entry</button></div>`},
+ txn(){const t=S.txns.find(x=>x.id===S.f.id);if(!t)return'';const m=S.sms.find(x=>x.id===t.smsId),fixed=t.cat==='lent'||t.cat==='repay';
+  return`<div class="scroll">${header('Entry')}<div class="bigamt ${t.type}" style="margin-top:0">${t.type==='out'?'−':'+'}${inr(t.amt)}</div><p class="sub">${esc(t.payee)}, ${dd(t.date)}</p>
+  ${m?`<div class="sms"><small>Original message</small>${esc(m.raw)}</div>`:''}
+  ${fixed?`<div class="hint">Linked to a debt, so it does not count as income or spending.</div>`:`<label class="f">Category</label>${chips(t.type,t.cat,'txnCat')}`}
+  <label class="f">Note</label><input class="i" data-bind="note" value="${esc(t.note)}"><button class="btn" data-a="txnNote">Save changes</button>
+  <button class="btn alt" data-a="txnDel" style="margin-top:8px">${m?'Delete and review message again':'Delete entry'}</button></div>`},
+ subs(){const act=S.subs.filter(s=>s.active),tot=act.reduce((a,s)=>a+monthlySub(s),0);
+  return`<div class="scroll navpad">${header('Subscriptions',false,'<button class="btn mini" data-a="go" data-to="addSub">Add</button>')}<div class="hero"><div class="lbl">Costs you each month</div><div class="big" style="margin-bottom:4px">${inr(Math.round(tot))}</div><div class="sub">${inr(Math.round(tot*12))} a year across ${act.length} active. Yearly plans are averaged.</div></div>
+  <div class="panel">${[...S.subs].sort((a,b)=>(b.active-a.active)||a.next.localeCompare(b.next)).map(subRow).join('')}</div></div>${nav()}`},
+ sub(){const s=S.subs.find(x=>x.id===S.f.id);if(!s)return'';const h=S.txns.filter(t=>t.subId===s.id),[l,c]=subState(s),late=s.active&&diff(s.next)<0;
+  return`<div class="scroll">${header(esc(s.name))}<div class="bigamt" style="margin-top:0">${inr(s.amt)}</div><p class="sub">${s.cycle}, next charge ${dd(s.next)} <span class="pill ${c}">${l}</span></p>
+  ${late?`<div class="hint"><b>No matching message since ${dd(s.next)}.</b> It may have gone through another account, or the payment may have failed.<div style="display:flex;gap:8px;margin-top:10px"><button class="btn mini" data-a="subPaid">Log as paid</button><button class="btn mini alt" data-a="subSkip">Skip this cycle</button></div></div>`:''}
+  <div class="sec"><h3>Payments seen</h3></div>${h.length?`<div class="panel">${h.map(txRow).join('')}</div>`:'<p class="sub">None yet. Kaasu looks for messages containing <b>'+esc(s.match)+'</b>.</p>'}
+  <button class="btn alt" data-a="subToggle">${s.active?'Pause tracking':'Resume tracking'}</button><button class="btn alt" data-a="subDel" style="margin-top:8px">Remove subscription</button></div>`},
+ addSub(){const f=S.f;return`<div class="scroll">${header('Add subscription')}<label class="f">Name</label><input class="i" data-bind="name" value="${esc(f.name)}"><label class="f">Amount</label><input class="i big tnum" type="number" data-bind="amt" value="${esc(f.amt)}" placeholder="₹0">
+  <label class="f">Repeats</label>${seg('cycle',f.cycle||'Monthly',[['Monthly','Monthly'],['Yearly','Yearly']])}<label class="f">Next charge</label><input class="i" type="date" data-bind="next" value="${esc(f.next)}">
+  <label class="f">Word to look for in the message</label><input class="i" data-bind="match" value="${esc(f.match)}" placeholder="netflix"><label class="f">Category</label>${chips('out',f.cat||'subs')}</div><div class="dock"><button class="btn" data-a="saveSub">Save subscription</button></div>`},
+ debts(){const o=openDebts(),tot=o.reduce((a,d)=>a+debtLeft(d),0),done=S.debts.filter(d=>debtLeft(d)<=0),now=o.filter(d=>diff(d.nextAsk)<=0).length;
+  return`<div class="scroll navpad">${header('Debts',false,'<button class="btn mini" data-a="go" data-to="addDebt">Add</button>')}<div class="hero"><div class="lbl">Friends owe you</div><div class="big" style="margin-bottom:4px">${inr(tot)}</div><div class="sub">${o.length} ${o.length===1?'person':'people'}, ${now} to ask now</div></div>
+  <div class="panel">${o.map(debtRow).join('')||'<p class="sub">Nobody owes you right now.</p>'}</div>${done.length?`<div class="sec"><h3>Settled</h3></div><div class="panel">${done.map(d=>`<button class="row" data-a="go" data-to="debt" data-id="${d.id}"><span class="av">${initials(d.person)}</span><span class="m"><div class="t">${esc(d.person)}</div><div class="s">${esc(d.note)}</div></span><span class="pill ok">${inr(debtTotal(d))} back</span></button>`).join('')}</div>`:''}</div>${nav()}`},
+ debt(){const d=S.debts.find(x=>x.id===S.f.id);if(!d)return'';const left=debtLeft(d),total=debtTotal(d),n=diff(d.nextAsk),msg=`Hi ${esc(d.person.split(' ')[0])}, just checking on the ${inr(left)} for ${esc(d.note||'earlier')}. When could you send it?`;
+  return`<div class="scroll">${header(esc(d.person))}<div class="bigamt" style="margin-top:0">${inr(left)}</div><p class="sub" style="margin:0">left of ${inr(total)} for ${esc(d.note||'a loan')}</p>
+  <div class="owed" role="img" aria-label="Repaid against remaining">${total-left>0?`<i class="p" style="flex:${total-left}"></i>`:''}${left>0?`<i class="h" style="flex:${left}"></i>`:''}</div>
+  ${left>0?`<div class="card" style="margin-top:14px"><b>${n<=0?'Time to ask':'Next reminder '+dd(d.nextAsk)}</b><div class="sub">${n<0?'Reminder was for '+dd(d.nextAsk):n===0?'Reminder is today':rel(d.nextAsk)[0].toUpperCase()+rel(d.nextAsk).slice(1)}. This is a nudge, not a deadline.</div>
+   <div class="sms" style="margin-top:12px">${msg}</div><button class="btn alt" data-a="copyAsk" style="margin-top:8px;padding:11px">Copy message</button>
+   <label class="f">I asked. Remind me again in</label><div class="chips"><button class="chip" data-a="asked" data-days="3">3 days</button><button class="chip" data-a="asked" data-days="7">1 week</button><button class="chip" data-a="asked" data-days="14">2 weeks</button><button class="chip" data-a="asked" data-days="30">1 month</button></div>
+   <label class="f">Not now. Move the reminder to</label><div class="chips"><button class="chip" data-a="snooze" data-days="1">Tomorrow</button><button class="chip" data-a="snooze" data-days="7">Next week</button></div>
+   <div style="display:flex;gap:8px;margin-top:8px"><input class="i" type="date" aria-label="Pick a reminder date" data-bind="pick" value="${esc(S.f.pick)}"><button class="btn mini" data-a="setAsk">Set date</button></div></div>
+  <div class="card"><b>Record a repayment</b><div style="display:flex;gap:8px;margin-top:10px"><input class="i tnum" type="number" aria-label="Amount repaid" data-bind="rep" value="${esc(S.f.rep)}" placeholder="₹ amount"><button class="btn mini" data-a="repay">Add</button></div></div>`:'<div class="hint">Settled in full. No more reminders.</div>'}
+  <div class="sec"><h3>History</h3></div><div class="panel">${[...d.events].reverse().map(e=>`<div class="row"><span class="m"><div class="t" style="font-weight:600">${{lent:'You lent',asked:'You asked',repaid:'Paid back'}[e.k]}</div><div class="s">${dd(e.date)}</div></span>${e.amt?`<span class="a ${e.k==='repaid'?'in':''}">${inr(e.amt)}</span>`:''}</div>`).join('')}</div></div>`},
+ addDebt(){const f=S.f;return`<div class="scroll">${header('Add a debt')}<label class="f">Who owes you?</label><input class="i" data-bind="person" value="${esc(f.person)}"><label class="f">Amount</label><input class="i big tnum" type="number" data-bind="amt" value="${esc(f.amt)}" placeholder="₹0">
+  <label class="f">What for</label><input class="i" data-bind="note" value="${esc(f.note)}"><label class="f">Date lent</label><input class="i" type="date" data-bind="date" value="${f.date||TODAY}">
+  <label class="f">Remind me to ask on</label><input class="i" type="date" data-bind="ask" value="${f.ask||''}"><p class="sub">There is no due date. Kaasu nudges you on this day, and you pick the next one after asking.</p></div><div class="dock"><button class="btn" data-a="saveDebt">Save debt</button></div>`},
+ insights(){const by=CATS.filter(c=>c.kind==='out').map(c=>({c,s:monthT().filter(t=>t.cat===c.id&&t.type==='out').reduce((a,t)=>a+t.amt,0)})).sort((a,b)=>b.s/b.c.budget-a.s/a.c.budget);
+  const oct=spent('2026-10'),nov=spent('2026-11'),max=Math.max(oct,nov,1),unl=pending().filter(m=>m.p.type==='out').reduce((a,m)=>a+m.p.amt,0),smsT=monthT().filter(t=>t.src==='sms').length;
+  return`<div class="scroll navpad">${header('Insights',false)}<div class="card"><b>Spending by month</b><div class="cols"><div><i style="height:${oct/max*70}px"></i><b>${inr(oct)}</b>October</div><div class="now"><i style="height:${nov/max*70}px"></i><b>${inr(nov)}</b>November so far</div></div></div>
+  ${unl?`<button class="smallbatch" data-a="startReview"><span style="flex:1"><b>${inr(unl)} still unlogged,</b> so these numbers are low</span>${icon('next',18)}</button>`:''}
+  <div class="sec"><h3>Budgets this month</h3></div><div class="panel" style="padding:6px 14px">${by.map(({c,s})=>{const pct=s/c.budget*100;return`<div style="padding:10px 0"><div style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:700">${c.name}</span><span class="tnum sub">${inr(s)} of ${inr(c.budget)}</span></div><div class="bar"><i style="width:${Math.min(pct,100)}%;background:${pct>100?'var(--out)':c.color}"></i></div></div>`}).join('')}</div>
+  <p class="sub">${smsT} of ${monthT().length} entries this month came from messages. Money lent and repaid is left out of spending and income.</p></div>${nav()}`},
+ settings(){return`<div class="scroll">${header('Settings')}<div class="panel"><div class="row"><span class="m"><div class="t">Read bank and UPI messages</div><div class="s">${S.permission?`${S.sms.length} seen, ${S.sms.filter(m=>m.status==='noise'||m.status==='dupe').length} skipped`:'Off. Only manual entries are recorded'}</div></span><input class="switch" type="checkbox" aria-label="Read bank and UPI messages" ${S.permission?'checked':''} data-a="togglePerm"></div></div>
+  <div class="sec"><h3>Remembered payees</h3></div><div class="panel">${Object.entries(S.rules).map(([k,v])=>`<div class="row">${tile(v)}<span class="m"><div class="t" style="text-transform:capitalize">${esc(k)}</div><div class="s">${cat(v).name}</div></span><button class="sub" style="font-weight:700" data-a="delRule" data-k="${esc(k)}">Forget</button></div>`).join('')||'<p class="sub">None yet.</p>'}</div>
+  <div class="sec"><h3>Monthly budgets</h3></div><div class="panel">${CATS.filter(c=>c.kind==='out').map(c=>`<div class="row">${tile(c.id)}<span class="m t">${c.name}</span><input class="i tnum" aria-label="${c.name} budget" style="width:92px;padding:8px;text-align:right;background:var(--rise2)" type="number" data-budget="${c.id}" value="${c.budget}"></div>`).join('')}</div>
+  <div class="sec"><h3>Your data</h3></div><div class="card"><p class="sub" style="margin:0 0 10px">Everything stays on this phone, so losing it loses your data unless you keep a backup.</p><button class="btn alt" data-a="backup" style="margin:0">Export encrypted backup</button></div></div>`},
+};
+
+const B64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const UNB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const MAX_BACKUP=5*1024*1024,KDF_ITER=600000;
+async function deriveKey(pw,salt,iter){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+const snapshot=()=>({txns:S.txns,subs:S.subs,debts:S.debts,sms:S.sms.map(({id,from,raw,date,time,status,why})=>({id,from,raw,date,time,status,why})),rules:S.rules,budgets:Object.fromEntries(CATS.filter(c=>c.kind==='out').map(c=>[c.id,c.budget]))});
+async function makeBackup(pw){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),key=await deriveKey(pw,salt,KDF_ITER),data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(snapshot())));return JSON.stringify({app:'kaasu',v:1,created:TODAY,iter:KDF_ITER,salt:B64(salt),iv:B64(iv),data:B64(data)})}
+function validateData(d){
+  const fail=w=>{throw new Error('This backup has invalid data: '+w)},isId=x=>typeof x==='string'&&/^[\w-]{1,40}$/.test(x),isDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!isNaN(D(x)),isAmt=x=>typeof x==='number'&&Number.isFinite(x)&&x>0&&x<1e12,isStr=(x,n=500)=>typeof x==='string'&&x.length<=n;
+  if(!d||typeof d!=='object'||!['txns','subs','debts','sms'].every(k=>Array.isArray(d[k])))fail('missing records');
+  for(const t of d.txns)if(!isId(t.id)||!['in','out'].includes(t.type)||!isAmt(t.amt)||!isId(t.cat)||!isStr(t.payee)||!isDate(t.date)||!['sms','manual'].includes(t.src)||!isStr(t.note??''))fail('entry');
+  for(const s of d.subs)if(!isId(s.id)||!isStr(s.name)||!isAmt(s.amt)||!['Monthly','Yearly'].includes(s.cycle)||!isDate(s.next)||!isId(s.cat)||!isStr(s.match)||typeof s.active!=='boolean')fail('subscription');
+  for(const x of d.debts)if(!isId(x.id)||!isStr(x.person)||!isStr(x.match)||!isStr(x.note??'')||!isDate(x.nextAsk)||!Array.isArray(x.events)||!x.events.every(e=>['lent','asked','repaid'].includes(e.k)&&isDate(e.date)&&(e.k==='asked'||isAmt(e.amt))))fail('debt');
+  for(const m of d.sms)if(!isId(m.id)||!isStr(m.from)||!isStr(m.raw,2000)||!isDate(m.date)||!/^\d{2}:\d{2}$/.test(m.time)||!['pending','logged','dupe','noise','ignored'].includes(m.status))fail('message');
+  const ids=new Set();for(const k of['txns','subs','debts','sms'])for(const r of d[k]){if(ids.has(k+r.id))fail('repeated id');ids.add(k+r.id)}
+  const sms=d.sms.map(m=>{const p=parse(m.raw);return{...m,why:isStr(m.why??'')?m.why||'':'',p,status:p.v!=='txn'&&m.status==='pending'?'noise':m.status}});
+  const rules=Object.fromEntries(Object.entries(d.rules||{}).filter(([k,v])=>isStr(k,80)&&isId(v)));
+  const budgets=Object.fromEntries(Object.entries(d.budgets||{}).filter(([k,v])=>isId(k)&&isAmt(v)));
+  return{...d,sms,rules,budgets};
+}
+async function openBackup(text,pw){
+  if(new Blob([text]).size>MAX_BACKUP)throw new Error('This file is larger than 5 MB, so it is not a Kaasu backup.');
+  let o;try{o=JSON.parse(text)}catch{throw new Error('This is not a Kaasu backup file.')}
+  if(!o||o.app!=='kaasu')throw new Error('This is not a Kaasu backup file.');
+  if(o.v!==1)throw new Error('This backup came from a newer version. Update the app and try again.');
+  if(!Number.isInteger(o.iter)||o.iter<1e5||o.iter>5e6)throw new Error('This backup file is damaged.');
+  let plain;try{const key=await deriveKey(pw,UNB64(o.salt),o.iter);plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:UNB64(o.iv)},key,UNB64(o.data))}catch{throw new Error('Wrong password, or the file is damaged.')}
+  return{created:o.created,data:validateData(JSON.parse(new TextDecoder().decode(plain)))};
+}
+function mergePlan(d){
+  const has=(k,id)=>S[k].some(r=>r.id===id),refs=new Set(S.sms.map(m=>m.p.ref).filter(Boolean)),plan={txns:[],subs:[],debts:[],sms:[]},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);let conflicts=0;
+  for(const k of['txns','subs','debts'])for(const r of d[k]){if(!has(k,r.id))plan[k].push(r);else if(!same(r,S[k].find(x=>x.id===r.id)))conflicts++}
+  for(const m of d.sms)if(!has('sms',m.id)&&!(m.p.ref&&refs.has(m.p.ref)))plan.sms.push(m);
+  return{plan,conflicts};
+}
+function bumpUid(){for(const k of['txns','subs','debts','sms'])for(const r of S[k]){const n=parseInt(String(r.id).replace(/\D/g,''),10);if(n>uid)uid=n}}
+const csvCell=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+const makeCsv=()=>[['Date','Type','Amount','Category','Payee','Note','Source'],...[...S.txns].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.type==='in'?'Money in':'Money out',t.amt,cat(t.cat).name,t.payee,t.note,t.src==='sms'?'Message':'Manual'])].map(r=>r.map(csvCell).join(',')).join('\r\n');
+function download(name,text,type){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+
+Object.assign(A,{
+ async makeBackup(){const f=S.f;if((f.pw||'').length<8)return toast('Use a password of at least 8 characters'),render();if(f.pw!==f.pw2)return toast('The two passwords do not match'),render();f.busy=true;render();try{const text=await makeBackup(f.pw);S.f={name:`kaasu-backup-${TODAY}.kaasu`,text};S.lastBackup=TODAY}catch(e){S.f={};toast('Backup failed: '+e.message)}render()},
+ dlBackup(){download(S.f.name,S.f.text,'application/json');toast('Download started. Keep the file somewhere other than this phone.');render()},
+ csv(){download(`kaasu-entries-${TODAY}.csv`,makeCsv(),'text/csv');toast('Spreadsheet download started. It is not password protected.');render()},
+ async readBackup(){const f=S.f;if(!f.text)return toast('Choose a backup file or paste its text'),render();f.err='';f.busy=true;render();try{const r=await openBackup(f.text,f.pw||'');S.f={...f,busy:false,err:'',opened:r,...mergePlan(r.data)}}catch(e){S.f={...f,busy:false,err:e.message}}render()},
+ mergeIt(){const f=S.f;for(const k of['txns','subs','debts','sms'])S[k].push(...f.plan[k]);for(const[k,v]of Object.entries(f.opened.data.rules))if(!(k in S.rules))S.rules[k]=v;bumpUid();const n=['txns','subs','debts','sms'].reduce((a,k)=>a+f.plan[k].length,0);S.rid=null;tab('home');toast(`Merged. ${n} new records added.`);render()},
+ replaceAsk(){S.f.confirm=true;render()},
+ replaceIt(){const d=S.f.opened.data;S.txns=d.txns;S.subs=d.subs;S.debts=d.debts;S.sms=d.sms;S.rules=d.rules;for(const c of CATS)if(d.budgets[c.id])c.budget=d.budgets[c.id];bumpUid();S.rid=null;tab('home');toast('Replaced with the backup.');render()},
+});
+Object.assign(V,{
+ backup(){const f=S.f;if(f.text)return`<div class="scroll">${header('Backup ready')}<div class="card"><b>${esc(f.name)}</b><p class="sub" style="margin:6px 0 0">${Math.ceil(new Blob([f.text]).size/1024)} KB, password protected. Forgetting the password means this file can never be opened.</p><button class="btn" data-a="dlBackup">Download backup</button></div>
+   <label class="f">If the download is blocked, copy this text instead</label><textarea class="i" readonly id="backupText" style="height:150px;font:11px/1.4 var(--mono)">${esc(f.text)}</textarea></div>`;
+  return`<div class="scroll">${header('Export')}<div class="card"><b>Full backup</b><p class="sub" style="margin:6px 0 0">Entries, messages, subscriptions, debts, saved payees and budgets, locked with a password.</p>
+   <label class="f" for="pw">Password</label><input class="i" id="pw" type="password" autocomplete="new-password" data-bind="pw" value="${esc(f.pw)}"><label class="f" for="pw2">Repeat password</label><input class="i" id="pw2" type="password" autocomplete="new-password" data-bind="pw2" value="${esc(f.pw2)}">
+   <button class="btn" data-a="makeBackup" ${f.busy?'disabled':''}>${f.busy?'Creating backup':'Create backup'}</button></div>
+  <div class="card"><b>Spreadsheet</b><p class="sub" style="margin:6px 0 0">All entries as CSV. It has no password and can't be imported back.</p><button class="btn alt" data-a="csv">Export CSV</button></div></div>`},
+ restore(){const f=S.f;if(f.opened){const{plan,conflicts}=f,d=f.opened.data,n=k=>plan[k].length;return`<div class="scroll">${header('Check this backup')}<p class="sub">Created ${dd(f.opened.created)}. Nothing has changed yet.</p>
+   <div class="panel">${[['Entries','txns'],['Messages','sms'],['Subscriptions','subs'],['Debts','debts']].map(([l,k])=>`<div class="row"><span class="m t">${l}</span><span class="sub tnum">${d[k].length} in file, ${n(k)} new</span></div>`).join('')}</div>
+   ${conflicts?`<div class="hint"><b>${conflicts} ${conflicts===1?'record differs':'records differ'} from this phone.</b> Merging keeps the phone's version of those.</div>`:''}
+   <div class="card" style="margin-top:12px"><b>Merge</b><p class="sub" style="margin:6px 0 10px">Adds what is new. Nothing on this phone is removed.</p><button class="btn" style="margin:0" data-a="mergeIt">Merge into this phone</button></div>
+   <div class="card"><b>Replace</b><p class="sub" style="margin:6px 0 10px">Deletes everything on this phone and uses the backup instead.</p>${f.confirm?`<div class="hint" style="margin:0 0 10px">${S.txns.length} entries on this phone will be deleted. Export first if you may need them.</div><button class="btn" style="margin:0;background:var(--out);color:#32100a" data-a="replaceIt">Delete and replace</button>`:`<button class="btn alt" style="margin:0" data-a="replaceAsk">Replace everything</button>`}</div></div>`}
+  return`<div class="scroll">${header('Import')}<p class="sub">Open a Kaasu backup. You'll see what's inside before anything changes.</p>
+   <label class="f" for="bfile">Backup file</label><input class="i" id="bfile" type="file" accept=".kaasu,application/json" data-backup-file>${f.fileName?`<p class="sub">Selected ${esc(f.fileName)}</p>`:''}
+   <label class="f" for="btext">Or paste backup text</label><textarea class="i" id="btext" style="height:90px;font:11px/1.4 var(--mono)" data-bind="text">${f.fileName?'':esc(f.text)}</textarea>
+   <label class="f" for="rpw">Backup password</label><input class="i" id="rpw" type="password" autocomplete="off" data-bind="pw" value="${esc(f.pw)}">
+   ${f.err?`<div class="hint" role="alert" style="background:#5a2a2f;color:#ffd6cf">${esc(f.err)}</div>`:''}<button class="btn" data-a="readBackup" ${f.busy?'disabled':''}>${f.busy?'Opening backup':'Open backup'}</button></div>`},
+});
+const settingsV=V.settings;
+V.settings=()=>settingsV().replace(/<div class="sec"><h3>Your data<\/h3>[\s\S]*$/,`<div class="sec"><h3>Your data</h3></div><div class="card"><p class="sub" style="margin:0 0 10px">Everything stays on this phone, so losing it loses your data unless you keep a backup elsewhere. ${S.lastBackup?'Last backup '+dd(S.lastBackup)+'.':'No backup yet.'}</p><div style="display:flex;gap:8px"><button class="btn alt" style="margin:0" data-a="go" data-to="backup">Export</button><button class="btn alt" style="margin:0" data-a="go" data-to="restore">Import</button></div></div></div>`);
+document.addEventListener('change',async e=>{const t=e.target;if(!('backupFile'in t.dataset)||!t.files[0])return;const file=t.files[0];if(file.size>MAX_BACKUP){S.f.err='This file is larger than 5 MB, so it is not a Kaasu backup.';return render()}S.f.text=await file.text();S.f.fileName=file.name;S.f.err='';render()});
+
+const JUMP=[['onboard','First run'],['home','Home'],['review','Review SMS'],['bulk','Small batch'],['activity','Activity'],['add','Add entry'],['subs','Subs'],['sub','Sub, no charge'],['addSub','Add sub'],['debts','Debts'],['debt','Debt detail'],['addDebt','Add debt'],['insights','Insights'],['settings','Settings'],['backup','Export'],['restore','Import']];
+function jump(k){S.stack=[];
+ if(k==='review')return pending().length?(S.rid=null,S.stack=['home'],startReview()):(tab('home'),toast('Queue is empty. Send a message or reset.'),render());
+ if(k==='bulk'){if(pending().filter(m=>m.p.type==='out'&&m.p.amt<=S.threshold).length){S.screen='home';return A.bulkOpen()}tab('home');toast('No small payments waiting.');return render()}
+ const f=k==='sub'?{id:'s3'}:k==='debt'?{id:'d1'}:{};if(['sub','debt','add','addSub','addDebt','settings','backup','restore'].includes(k))S.stack=[{sub:'subs',addSub:'subs',debt:'debts',addDebt:'debts',add:'activity',settings:'home',backup:'settings',restore:'settings'}[k]];
+ S.screen=k;S.f=f;render();
+}
+function render(){
+  const ph=document.getElementById('phone'),old=ph.querySelector('.scroll'),st=old?old.scrollTop:0,prev=render.s;
+  ph.innerHTML=`<div class="status"><span>9:41</span><span>Offline</span></div>`+(V[S.screen]||V.home)()+(S.toast?`<div class="toast" role="status">${esc(S.toast)}</div>`:'');
+  const nu=ph.querySelector('.scroll');if(nu&&prev===S.screen+(S.f.id||S.rid||''))nu.scrollTop=st;render.s=S.screen+(S.f.id||S.rid||'');
+  const c=s=>S.sms.filter(m=>m.status===s).length;
+  document.getElementById('counts').innerHTML=`<div class="logitem" style="border:0"><p>Screen: ${S.screen}<br>Queue: ${c('pending')} waiting, ${c('logged')} logged, ${c('dupe')} duplicates, ${c('noise')} skipped, ${c('ignored')} ignored<br>Entries: ${S.txns.length}, saved rules: ${Object.keys(S.rules).length}</p></div>`;
+  document.getElementById('log').innerHTML=S.sms.map(m=>`<div class="logitem"><span class="tag ${m.status}">${m.status}</span>${m.p.v==='txn'?`${m.p.type==='out'?'−':'+'}${inr(m.p.amt)} ${esc(pretty(m.p.payee))}`:''}<p>${m.why?esc(m.why)+'<br>':''}${esc(m.raw)}</p>${m.status==='ignored'||m.status==='noise'?`<button class="link" data-a="${m.status==='ignored'?'restore':'forceTxn'}" data-id="${m.id}" ${m.p.v!=='txn'?'hidden':''}>Send back to review</button>`:''}</div>`).join('');
+}
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el||el.disabled)return;if(el.tagName==='LABEL')return;if(e.target.closest('[data-j]'))return;A[el.dataset.a]?.(el.dataset)});
+document.addEventListener('click',e=>{const j=e.target.closest('[data-j]');if(j)jump(j.dataset.j)});
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.bind){S.f[t.dataset.bind]=t.value;const b=document.getElementById('logbtn');if(b&&S.screen==='review'){const m=S.sms.find(x=>x.id===S.rid);b.disabled=!reviewReady(S.f,m)}}
+  if('q'in t.dataset){S.q=t.value;render();const s=document.getElementById('search');s.focus();s.setSelectionRange(s.value.length,s.value.length)}
+  if(t.dataset.budget){const n=parseFloat(t.value);if(n>0)CATS.find(c=>c.id===t.dataset.budget).budget=n}
+});
+document.getElementById('presets').innerHTML=PRESETS.map(([l,f],i)=>`<button class="dbtn" data-a="preset" data-i="${i}">${l}<small>${f}</small></button>`).join('');
+document.getElementById('jump').innerHTML=JUMP.map(([k,l])=>`<button class="dbtn" data-j="${k}">${l}</button>`).join('');
+seed();render();
+</script>
+</body>
+</html>
