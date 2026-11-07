@@ -45,3 +45,20 @@ it.each([
 ] as const)('keeps bill rows from the existing tables unchanged: %s', (body, amount) => {
   expect(parseSms(body, at('2026-11-01'))).toMatchObject({ kind: 'bill', amount })
 })
+
+it.each([
+  ['Your debit card XX12 has been credited with Rs 300', 'in', 300],
+  ['Rs 300 refund to your Debit Card XX12 has been credited', 'in', 300],
+  ['Debit card XX12: refund of Rs 300 received', 'in', 300],
+  ['Successfully credited Rs 300 to your a/c XX12', 'in', 300],
+  ['Successfully received Rs 500 from ARUN', 'in', 500],
+  ['Successful transfer: Rs 500 credited to a/c XX12', 'in', 500],
+  ['Transaction successful. Rs 500 received from ARUN', 'in', 500],
+  ['Refund of Rs 300 successful', 'in', 300],
+  ['Your Debit Card XX12 was used for Rs 500 at SHOP', 'out', 500],
+  ['Recharge of Rs 199 successful', 'out', 199],
+  ['Auto debit of Rs 600 for Netflix successful. Next payment due on 7 Dec', 'out', 600],
+  ['NACH debit of Rs 700 from a/c XX12 for SIP. Due date 10-11-2026', 'out', 700],
+] as const)('keeps credits from reading as debits: %s', (body, type, amount) => {
+  expect(parseSms(body, at('2026-11-01'))).toMatchObject({ kind: 'transaction', type, amount })
+})

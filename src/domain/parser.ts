@@ -56,7 +56,7 @@ export function parseSms(input: string, receivedAt?: number): ParsedSms {
 
   const dueAt = raw.search(/\b(?:due|pay(?:able)?\s+by)\b/i)
   const isBill = dueAt >= 0 && /\b(payment due|due on|due date|due by|bill of|total(?:\s+(?:amount|amt))?\s+(?:due|payable)|min(?:imum)?(?:\s+(?:amount|amt))?\s+due|pay(?:able)?\s+by)\b/i.test(raw)
-  const completed = [...raw.matchAll(/\b(?:debited|debit|sent|spent|paid|withdrawn|credited|received|purchase|deposited|refunded|reversed|successful(?:ly)?|thank you for your payment)\b(?!\s+after\s+due\s+date\b)/gi)].some((m) => {
+  const completed = [...raw.matchAll(/\b(?:debited|debit(?!\s+card)|sent|spent|paid|withdrawn|credited|received|purchase|deposited|refunded|reversed|successful(?:ly)?|thank you for your payment)\b(?!\s+after\s+due\s+date\b)/gi)].some((m) => {
     if (dueAt >= 0 && m.index >= dueAt) return false
     const separators = [...raw.slice(0, m.index).matchAll(/[;\n]|(?<!\bRs)\.(?=\s)/gi)]
     const start = (separators.at(-1)?.index ?? -1) + 1
@@ -78,7 +78,8 @@ export function parseSms(input: string, receivedAt?: number): ParsedSms {
   }
 
   const creditAt = raw.search(/\b(credited|received|refund(ed)?|reversed|reversal|deposited)\b/i)
-  let debitAt = raw.search(/\b(debited|debit|sent|spent|paid|withdrawn|purchase|successful(?:ly)?|thank you for your payment)\b/i)
+  let debitAt = raw.search(/\b(debited|debit(?!\s+card)|sent|spent|paid|withdrawn|purchase|used\s+for)\b/i)
+  if (debitAt < 0 && creditAt < 0) debitAt = raw.search(/\b(?:successful(?:ly)?|thank you for your payment)\b/i)
   if (debitAt < 0 && creditAt < 0 && cashWithdrawal(raw)) debitAt = 0
   if (creditAt < 0 && debitAt < 0) return skipped('No credit or debit wording')
   const atmReversal = /\b(reversed|reversal)\b/i.test(raw) && /\batm\b/i.test(raw) && /\b(withdrawn|withdrawal|wdl)\b/i.test(raw)
