@@ -3,6 +3,7 @@ import { detectRecurring, normalizePayee, type RecurringPattern, type ThinPatter
 import type { AppState, Subscription } from './types'
 
 export const REVIEW_EVERY_DAYS = 90
+export const PRICE_ALERT_DAYS = 45
 export const MAX_DISMISSALS = 100
 
 export interface PriceChange {
@@ -89,6 +90,12 @@ export function priceChanges(s: AppState): PriceChange[] {
   return [...latest.values()].sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name))
 }
 
+/** A price change is worth an alert for 45 days. The detail screen still reads the full list. */
+const recentPriceChanges = (s: AppState, today: string) => priceChanges(s).filter((x) => {
+  const age = diffDays(today, x.date)
+  return Number.isFinite(age) && age >= 0 && age <= PRICE_ALERT_DAYS
+})
+
 /** Active subscriptions whose expected charge date has passed with no linked payment on or after it. */
 export function missedSubscriptions(s: AppState, today = localDate()): MissedPayment[] {
   const paid = new Map<string, string>()
@@ -138,7 +145,7 @@ export function subscriptionWatch(s: AppState, today = localDate()): Subscriptio
     suggestions: detection.patterns.filter((p) => !covered(s, p.key) && !dismissed(s.subDismissals, p)),
     thin: detection.thin.filter((p) => !covered(s, p.key)),
     considered: detection.considered,
-    priceChanges: priceChanges(s),
+    priceChanges: recentPriceChanges(s, today),
     missed: missedSubscriptions(s, today),
     review: subscriptionReview(s, today),
   }

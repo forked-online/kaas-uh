@@ -225,7 +225,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
   const added = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
   )
   const bills: AppState['bills'] = []
   let openCount = s.bills.filter((b) => b.status === 'active' || b.status === 'pending-confirm').length
@@ -256,6 +256,18 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     aliases.push(a)
   }
   added.payeeAliases = aliases
+  // One dismissal per payee, and never more than validate accepts, so the merged state stays backupable.
+  const dismissalKeys = new Set(s.subDismissals.map((x) => x.key))
+  const dismissals: AppState['subDismissals'] = []
+  for (const item of fresh(s.subDismissals, d.subDismissals)) {
+    if (dismissalKeys.has(item.key) || s.subDismissals.length + dismissals.length >= MAX_DISMISSALS) {
+      conflicts++
+      continue
+    }
+    dismissalKeys.add(item.key)
+    dismissals.push(item)
+  }
+  added.subDismissals = dismissals
   const ids = new Set(s.messages.map((m) => m.id))
   const byRef = new Map(s.messages.flatMap((m) => (m.ref ? [[m.ref, m] as const] : [])))
   const byContent = new Map(s.messages.map((m) => [`${m.receivedAt}:${m.body}`, m]))

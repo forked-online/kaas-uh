@@ -21,6 +21,10 @@ const linked = (s: AppState, sub: Subscription, date: string, amount = sub.amoun
   ...s,
   txns: [...s.txns, { id: `linked-${s.txns.length}`, type: 'out', amount, categoryId: sub.categoryId, payee: sub.name, note: '', date, source: 'manual', subscriptionId: sub.id }],
 })
+const changed = (s: AppState, sub: Subscription, date: string, oldAmount: number, newAmount: number): AppState => ({
+  ...s,
+  txns: [...s.txns, { id: `change-${s.txns.length}`, type: 'out', amount: newAmount, categoryId: sub.categoryId, payee: sub.name, note: '', date, source: 'manual', subscriptionId: sub.id, subscriptionPrevAmount: oldAmount }],
+})
 
 describe('subscription suggestions', () => {
   it('suggests an untracked pattern without adding it', () => {
@@ -89,6 +93,19 @@ describe('price changes', () => {
     s = deleteTxn(s, s.txns[0]!.id)
     expect(s.subs[0]!.amount).toBe(19900)
     expect(priceChanges(s)).toEqual([])
+  })
+
+  it('keeps the alert for 45 days and then leaves only the detail data', () => {
+    const base = addSubscription(emptyState(), { name: 'Invented Stream', amount: 19900, cycle: 'Monthly', next: '2026-10-05', categoryId: 'subs', match: 'inventedstream' })
+    const sub = base.subs[0]!
+    const atLimit = changed(base, sub, '2026-09-23', 19900, 24900)
+    expect(subscriptionWatch(atLimit, TODAY).priceChanges).toHaveLength(1)
+
+    const tooOld = changed(base, sub, '2026-09-22', 19900, 24900)
+    expect(subscriptionWatch(tooOld, TODAY).priceChanges).toEqual([])
+    expect(priceChanges(tooOld)).toEqual([
+      { subscriptionId: sub.id, name: 'Invented Stream', oldAmount: 19900, newAmount: 24900, date: '2026-09-22', txnId: tooOld.txns[0]!.id },
+    ])
   })
 })
 

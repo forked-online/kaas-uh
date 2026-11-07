@@ -41,6 +41,7 @@ export const YEARLY_PAYMENTS = 2
 
 const MONTHLY = { min: 26, max: 35, spread: 8, count: MONTHLY_PAYMENTS }
 const YEARLY = { min: 320, max: 410, spread: 45, count: YEARLY_PAYMENTS }
+const JUDGED_PAYMENTS = 6
 const MAX_KEY = 80
 const AMOUNT_TOLERANCE = 0.1
 
@@ -91,19 +92,21 @@ export function detectRecurring(txns: readonly RecurringTxn[], today = localDate
       if (!seen || payment.amount > seen.amount) byDate.set(payment.date, payment)
     }
     const payments = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
-    if (payments.length < 2) continue
-    const diffs = payments.slice(1).map((payment, i) => diffDays(payment.date, payments[i]!.date))
-    const last = payments.at(-1)!
-    const monthly = payments.length >= MONTHLY.count && regular(diffs, MONTHLY.min, MONTHLY.max, MONTHLY.spread) && recentAmountsSimilar(payments, MONTHLY.count)
-    const yearly = !monthly && regular(diffs, YEARLY.min, YEARLY.max, YEARLY.spread) && recentAmountsSimilar(payments, YEARLY.count)
+    // An old pause should not hide a plan that has been regular since. Judge only the latest few charges.
+    const judged = payments.slice(-JUDGED_PAYMENTS)
+    if (judged.length < 2) continue
+    const diffs = judged.slice(1).map((payment, i) => diffDays(payment.date, judged[i]!.date))
+    const last = judged.at(-1)!
+    const monthly = judged.length >= MONTHLY.count && regular(diffs, MONTHLY.min, MONTHLY.max, MONTHLY.spread) && recentAmountsSimilar(judged, MONTHLY.count)
+    const yearly = !monthly && regular(diffs, YEARLY.min, YEARLY.max, YEARLY.spread) && recentAmountsSimilar(judged, YEARLY.count)
     if (monthly || yearly) {
       patterns.push({
         key, payee: last.payee, amount: last.amount, cycle: monthly ? 'Monthly' : 'Yearly',
-        count: payments.length, lastDate: last.date, intervalDays: meanInterval(diffs),
+        count: judged.length, lastDate: last.date, intervalDays: meanInterval(diffs),
       })
       continue
     }
-    if (payments.length === 2 && regular(diffs, MONTHLY.min, MONTHLY.max, MONTHLY.spread) && recentAmountsSimilar(payments, 2)) {
+    if (judged.length === 2 && regular(diffs, MONTHLY.min, MONTHLY.max, MONTHLY.spread) && recentAmountsSimilar(judged, 2)) {
       thin.push({ key, payee: last.payee, count: 2, intervalDays: meanInterval(diffs) })
     }
   }

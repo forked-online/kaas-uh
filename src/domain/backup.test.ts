@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { applyMerge, applyReplace, createBackup, mergePlan, openBackup, toCsv } from './backup'
+import { applyMerge, applyReplace, createBackup, mergePlan, openBackup, toCsv, type BackupData } from './backup'
 import { addDebt, addManualTxn, debtLeft, emptyState, ingestInbox, logMessage, recordRepayment } from './ledger'
-import type { AppState } from './types'
+import { MAX_DISMISSALS } from './subscriptions'
+import type { AppState, SubscriptionDismissal } from './types'
 
 const TODAY = '2026-11-07'
 const PW = 'correct horse'
@@ -23,6 +24,11 @@ const encryptRaw = async (payload: unknown, pw = PW) => {
   return JSON.stringify({ app: 'kaasu', v: 1, created: TODAY, iter: 100000, salt: b64(salt), iv: b64(iv), data: b64(data) })
 }
 const payloadOf = (s: AppState) => ({ txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories, rules: s.rules })
+const dismissal = (n: number): SubscriptionDismissal => ({ id: `dismiss-${n}`, key: `inventedpayee${n}`, name: `Invented Payee ${n}`, amount: 1000, cycle: 'Monthly', dismissedAt: TODAY })
+const backupOf = (s: AppState): BackupData => ({
+  txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories,
+  payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, rules: s.rules,
+})
 
 describe('backup', () => {
   it('round-trips and hides the contents', async () => {
@@ -123,6 +129,43 @@ describe('restore', () => {
     const out = applyReplace(emptyState(), data)
     expect(out.txns).toEqual(s.txns)
     expect(out.settings.lastScanMs).toBe(0)
+  })
+
+  it('caps incoming subscription dismissals and still imports the rest of the backup', async () => {
+    const local = { ...emptyState(), subDismissals: Array.from({ length: MAX_DISMISSALS }, (_, i) => dismissal(i)) }
+    const spent = addManualTxn(emptyState(), { type: 'out', amount: 100, categoryId: 'food', payee: 'Invented Shop', note: '', date: TODAY })
+    const incoming = { ...spent, subDismissals: Array.from({ length: 5 }, (_, i) => dismissal(100 + i)) }
+    const data = backupOf(incoming)
+    const plan = mergePlan(local, data)
+    expect(plan.subDismissals).toEqual([])
+    expect(plan.conflicts).toBe(5)
+    expect(plan.txns).toHaveLength(1)
+
+    const merged = applyMerge(local, plan, data)
+    expect(merged.subDismissals).toHaveLength(MAX_DISMISSALS)
+    expect(merged.txns).toHaveLength(1)
+    const { data: reopened } = await openBackup(await createBackup(merged, PW, TODAY), PW)
+    expect(reopened.subDismissals).toEqual(merged.subDismissals)
+    expect(reopened.txns).toEqual(merged.txns)
+  })
+
+  it('keeps the phone dismissal when an incoming key repeats, and still imports the rest', async () => {
+    const phone = dismissal(0)
+    const local = { ...emptyState(), subDismissals: [phone] }
+    const spent = addManualTxn(emptyState(), { type: 'out', amount: 100, categoryId: 'food', payee: 'Invented Shop', note: '', date: TODAY })
+    const incoming = { ...spent, subDismissals: [{ ...dismissal(1), key: phone.key }] }
+    const data = backupOf(incoming)
+    const plan = mergePlan(local, data)
+    expect(plan.subDismissals).toEqual([])
+    expect(plan.conflicts).toBe(1)
+    expect(plan.txns).toHaveLength(1)
+
+    const merged = applyMerge(local, plan, data)
+    expect(merged.subDismissals).toEqual([phone])
+    expect(merged.txns).toHaveLength(1)
+    const { data: reopened } = await openBackup(await createBackup(merged, PW, TODAY), PW)
+    expect(reopened.subDismissals).toEqual([phone])
+    expect(reopened.txns).toEqual(merged.txns)
   })
 })
 

@@ -69,4 +69,20 @@ describe('detectRecurring', () => {
       considered: 2,
     })
   })
+
+  it('judges only the last six charges, so an old gap does not hide a pattern', () => {
+    const s = series(emptyState(), 'Invented Music', 19900, [
+      '2024-11-01', '2024-12-01', '2025-03-02', '2025-04-02', '2025-05-02', '2025-06-02', '2025-07-02', '2025-08-02',
+    ])
+    expect(detectRecurring(s.txns, TODAY).patterns).toEqual([
+      { key: 'inventedmusic', payee: 'Invented Music', amount: 19900, cycle: 'Monthly', count: 6, lastDate: '2025-08-02', intervalDays: 31 },
+    ])
+  })
+
+  it('does not hide a gap inside the last six charges', () => {
+    const s = series(emptyState(), 'Invented Music', 19900, [
+      '2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01', '2026-06-01', '2026-07-01',
+    ])
+    expect(detectRecurring(s.txns, TODAY).patterns).toEqual([])
+  })
 })
