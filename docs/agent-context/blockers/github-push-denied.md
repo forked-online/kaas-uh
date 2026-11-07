@@ -1,6 +1,6 @@
 # GitHub push denied
 
-Status: open since 2026-11-07. Blocks pushing and opening PRs only. Implementation continues locally.
+Status: cleared for one command on 2026-11-07, when the user approved it. `main` and `feature/v2-control-center` were pushed, and PR #10 opened. If later pushes are denied, continue locally and use the steps below.
 
 ## What happened
 
@@ -21,6 +21,5 @@ The active `gh` account, `vixyz-work`, only has read access. `mrvigneshvt` has a
 
 ## State
 
-- `origin/main` is still at `5aa849a`, the base README.
-- Local `main` is 7 commits ahead.
+- `origin/main` matches local `main`, at `e06eaed`.
 - Issues #1 to #9 are intact, and now private.

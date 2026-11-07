@@ -7,7 +7,7 @@ import { clearOldExports } from '../native/files'
 import { onReminderOpened, syncReminders } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { localDb } from './localDb'
-import { rowsToState, Writer, type Db } from './persist'
+import { loadState, Writer, type Db } from './persist'
 import { latestOnly } from './singleFlight'
 import { openSqliteDb } from './sqliteDb'
 
@@ -114,7 +114,7 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
     let active = true
     const start = async () => {
       const db: Db = Capacitor.isNativePlatform() ? await openSqliteDb() : localDb
-      const loaded = rowsToState(await db.load())
+      const loaded = await loadState(db, undefined, (cause) => setSaveError(messageOf(cause)))
       if (!active) return
       writer.current = new Writer(db, (cause) => setSaveError(messageOf(cause)))
       stateRef.current = loaded

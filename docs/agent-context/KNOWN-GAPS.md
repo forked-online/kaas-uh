@@ -11,6 +11,9 @@
 
 - **No automated device test.** The emulator and `scripts/e2e-device.mjs` are gone. Native behaviour now relies on JVM unit tests and the user's phone checklist.
 
+- **Stamping and migrating on real SQLite.** `loadState` is tested with `MemoryDb` and was run in the browser with `localDb`. The `sqliteDb` path, including whether `executeSet` rolls back on failure, has not run on the phone since this change. The fatal screen says "Nothing was changed", which relies on that rollback. Evidence: `src/store/migrations.test.ts`.
+- **No real migration has shipped.** `MIGRATIONS` is empty, so the schema is 1 and the runner has only run with migrations supplied by tests. The first real one should be checked on the phone with a fresh backup in hand.
+
 ## Reported by the user
 
 - **No control over SMS reading.** Granting permission immediately reads every inbox message from the last 30 days, from all senders, with no preview. Non-payment messages are parsed and dropped, but reach JavaScript memory first. The user confirmed the 30-day range on their phone and said the number of items felt like too many. Planned fix: E12 part 1 in `V2-PLAN.md`.
@@ -25,6 +28,10 @@
 - CSV exports stay in the app's private cache until the next app start.
 - ₹ uses the phone's system font, because the bundled font subsets do not include it.
 - Android 8 and later get the new icon. Android 7 shows the default Capacitor icon.
+
+- Loading checks a stored row's shape only: valid JSON, an object, and an `id` matching the row. It doesn't apply the backup validators, because a V1 row they would reject would lock the user out of their data. So a row with wrong field types still loads as it did before, while a backup holding the same row is rejected.
+- A damaged stored row stops the app on the fatal screen, with no way to skip that row. This protects the data from being overwritten, but recovery needs a developer.
+- Backups exclude settings, as they did in V1. They describe the phone, and restoring them could turn SMS reading back on without consent.
 
 ## Keys
 

@@ -1,6 +1,6 @@
 # Issues #1 to #9: stacked PR plan
 
-Status: approved by the user on 2026-11-07. Being implemented autonomously on local branches while the user is away. Progress is in the `STATUS.md` ledger. Pushing is blocked, see `blockers/github-push-denied.md`.
+Status: approved by the user on 2026-11-07. Being implemented autonomously on local branches while the user is away. Progress is in the `STATUS.md` ledger. If a push is denied, see `blockers/github-push-denied.md`.
 
 The user asked for all nine issues to be implemented, each reviewed by a Sonnet agent, as stacked PRs they can review, approve and release together. This replaces `V2-PLAN.md`'s order and the week of phone use between releases for these issues only. E0 to E12 stay in `V2-PLAN.md`.
 
@@ -57,7 +57,7 @@ Each PR lists its reductions under Known Gaps, and leaves its issue open if its 
 5. Run `pnpm apk` only when native code or config changes, then `cd android && ./gradlew --stop`.
 6. Run the hostile-input pass on the diff.
 7. Run a Sonnet review agent on that PR's diff only. Fix confirmed findings, then re-run the checks. A fix gets the same review.
-8. Commit with Conventional Commits. Write the PR body with the machine-wide template to `.git/pr-bodies/<branch name with / replaced by ->.md`. Don't push while `blockers/github-push-denied.md` is open.
+8. Commit with Conventional Commits. Write the PR body with the machine-wide template to `.git/pr-bodies/<branch name with / replaced by ->.md`. Then push and open the PR. If that's denied, follow `blockers/github-push-denied.md`.
 9. Include in the PR: the Sonnet findings and their outcomes, the phone checklist, and "Closes #n" only if "done when" is fully met.
 10. Add a ledger line to `STATUS.md`.
 

@@ -1,7 +1,7 @@
 # Status
 
 **Now:** Milestones 1-6 of `PLAN.md` merged to local `main`, not pushed. V2 planning continues on `feature/v2-control-center`. Tested on an Android 15 emulator, plus a partial phone test by the user.
-**Next:** implement `ISSUES-STACK-PLAN.md`, PR by PR, on local branches. Pushing is blocked: `blockers/github-push-denied.md`. Resume steps: `README.md`.
+**Next:** implement `ISSUES-STACK-PLAN.md`, PR by PR. Resume steps: `README.md`.
 
 - V1 prototype: `prototype/kaasu-prototype.html`, https://app.superset.sh/page/kaasu-budget-tracker-prototype-7j2wow
 - V2 overview: `prototype/kaasu-v2-overview.html`, https://app.superset.sh/page/kaasu-v2-plan-q2gckz
@@ -48,3 +48,5 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - 2026-11-07: User chose candidates 1 to 9. Created GitHub issues #1 to #9 on the public `forked-online/kaas-uh`, without labels because the active `gh` account, `vixyz-work`, has READ permission. The issues are authored by that account, not `mrvigneshvt`. The issues cite code that is only on local branches.
 - 2026-11-07: Added `RULES.md` at the user's request. Retired the emulator and `scripts/e2e-device.mjs`. Found that the script would wipe app data and try to delete all SMS on any attached device. With the user's approval, deleted the script and AVD `kaasu35`, and added a root `AGENTS.md` pointing to the rules.
 - 2026-11-07: User asked for issues #1 to #9 as stacked PRs with Sonnet review. Wrote `ISSUES-STACK-PLAN.md`. User approved it, chose a private repo, accepted reduced scope and invented fixtures, and added E12 part 1.
+- 2026-11-07: PR 1 `feature/storage-migrations` built locally: one collection definition in `src/domain/schema.ts`, stored schema version with a migration runner (`MIGRATIONS` is still empty, so the current schema is 1), and backup v2 that opens v1. `pnpm typecheck` and `pnpm test` pass, and V1 load plus the newer-data fatal screen were checked in the browser. Not run on the phone. Sonnet review pending.
+- 2026-11-07: Sonnet review of PR 1 approved, with one minor finding fixed: a failed version-stamp write no longer locks the user out at schema 1.
