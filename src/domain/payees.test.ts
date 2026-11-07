@@ -61,4 +61,63 @@ describe('payee history', () => {
     const imported = { ...emptyState(), payeeAliases: [state.payeeAliases[1]!] }
     expect(() => mergePlan(local, imported)).toThrow('payee alias')
   })
+
+  it('merges two groups and reverses the group merge without losing either group', () => {
+    const state = emptyState()
+    state.txns = ['A', 'B', 'C', 'D'].map((payee, i) => ({ id: String(i), type: 'out' as const, amount: (i + 1) * 100, categoryId: 'food', payee, note: '', date: '2026-01-01', source: 'manual' as const }))
+    const one = mergePayee(state, 'A', 'B')
+    const two = mergePayee(one, 'C', 'D')
+    const joined = mergePayee(two, 'A', 'C')
+    expect(payeeHistory(joined, 'D').spent).toBe(1000)
+    const separated = unmergePayee(joined, 'C')
+    expect(payeeHistory(separated, 'B').spent).toBe(300)
+    expect(payeeHistory(separated, 'D').spent).toBe(700)
+    expect(separated.txns).toEqual(state.txns)
+  })
+
+  it('rejects backup totals too large to represent and handles legacy data safely', async () => {
+    const state = emptyState()
+    state.txns = [Number.MAX_SAFE_INTEGER, 1].map((amount, i) => ({ id: String(i), type: 'out' as const, amount, categoryId: 'food', payee: 'Shop', note: '', date: '2026-01-01', source: 'manual' as const }))
+    await expect(openBackup(await createBackup(state, 'invented password', '2026-01-01'), 'invented password')).rejects.toThrow('payee totals')
+    expect(payeeHistory(state, 'Shop')).toMatchObject({ spent: Number.MAX_SAFE_INTEGER, overflow: true })
+  })
+
+  it('rejects excessive alias names and group sizes', () => {
+    const state = emptyState()
+    expect(() => mergePayee(state, 'A', 'x'.repeat(501))).toThrow()
+    state.payeeAliases = Array.from({ length: 500 }, (_, i) => ({ id: String(i), name: 'A', alias: `alias${i}` }))
+    expect(() => mergePayee(state, 'A', 'B')).toThrow()
+  })
+
+  it('nets linked refunds against the purchase month and category', () => {
+    const state = emptyState()
+    state.txns = [
+      { id: 'a', type: 'out', amount: 1000, categoryId: 'food', payee: 'Shop', note: '', date: '2026-01-01', source: 'manual' },
+      { id: 'b', type: 'in', amount: 300, categoryId: 'refund', payee: 'Shop', note: '', date: '2026-02-01', source: 'manual', refundOf: 'a' },
+    ]
+    expect(payeeHistory(state, 'Shop')).toMatchObject({ spent: 700, received: 0, months: [{ month: '2026-01', spent: 700 }], categories: [{ id: 'food', amount: 700 }] })
+    state.txns[1]!.payee = 'Other Shop Name'
+    expect(payeeHistory(state, 'Shop').spent).toBe(700)
+    expect(payeeHistory(state, 'Other Shop Name').received).toBe(0)
+  })
+
+  it('round-trips group links and rejects cyclic or oversized backup aliases', async () => {
+    const state = mergePayee(mergePayee(mergePayee(emptyState(), 'A', 'B'), 'C', 'D'), 'A', 'C')
+    const opened = await openBackup(await createBackup(state, 'invented password', '2026-01-01'), 'invented password')
+    expect(opened.data.payeeAliases).toEqual(state.payeeAliases)
+    const cyclic = { ...state, payeeAliases: [...state.payeeAliases, { id: 'cycle', name: 'D', alias: 'A' }] }
+    await expect(openBackup(await createBackup(cyclic, 'invented password', '2026-01-01'), 'invented password')).rejects.toThrow('payee alias')
+    const oversized = { ...state, payeeAliases: [{ id: 'long', name: 'A', alias: 'x'.repeat(501) }] }
+    await expect(openBackup(await createBackup(oversized, 'invented password', '2026-01-01'), 'invented password')).rejects.toThrow('payee alias')
+  })
+
+  it('does not let unrelated invalid refund totals hide a safe payee history', () => {
+    const state = emptyState()
+    state.txns = [
+      { id: 'a', type: 'out', amount: 100, categoryId: 'food', payee: 'Shop', note: '', date: '2026-01-01', source: 'manual' },
+      { id: 'other', type: 'out', amount: 100, categoryId: 'food', payee: 'Elsewhere', note: '', date: '2026-01-01', source: 'manual' },
+      ...[Number.MAX_SAFE_INTEGER, 1].map((amount, i) => ({ id: `r${i}`, type: 'in' as const, amount, categoryId: 'refund', payee: 'Elsewhere', note: '', date: '2026-01-02', source: 'manual' as const, refundOf: 'other' })),
+    ]
+    expect(payeeHistory(state, 'Shop')).toMatchObject({ spent: 100, overflow: false })
+  })
 })

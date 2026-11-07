@@ -1,4 +1,5 @@
 import { categoryOf } from './ledger'
+import { validAliases } from './payees'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
@@ -84,11 +85,14 @@ function checkCashBalance(txns: readonly Txn[]) {
 }
 
 function checkAliases(aliases: readonly PayeeAlias[]) {
-  const names = new Set(aliases.map((a) => a.name))
-  const seen = new Set<string>()
-  for (const a of aliases) {
-    if (seen.has(a.alias) || names.has(a.alias)) fail('payee alias')
-    seen.add(a.alias)
+  if (!validAliases(aliases)) fail('payee alias')
+}
+
+function checkPayeeTotals(txns: readonly Txn[]) {
+  let total = 0
+  for (const t of txns) {
+    total += t.amount
+    if (!Number.isSafeInteger(total)) fail('payee totals')
   }
 }
 
@@ -174,6 +178,7 @@ function validate(o: Record<string, unknown>): BackupData {
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
   checkCashBalance(lists.txns)
+  checkPayeeTotals(lists.txns)
   const refunded = new Map<string, number>()
   for (const t of lists.txns) {
     if (!t.refundOf) continue
@@ -256,6 +261,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     return unlinked
   })
   checkCashBalance([...s.txns, ...txns])
+  checkPayeeTotals([...s.txns, ...txns])
   return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts } as unknown as MergePlan
 }
 
