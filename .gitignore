@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.playwright-mcp/
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+*.keystore
+*.jks
+*.kaasu
+*.apk
