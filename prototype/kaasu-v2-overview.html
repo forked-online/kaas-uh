@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaasu V2 plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Manrope:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#191322;--rise:#241c31;--rise2:#30263f;--line:#3d3250;--text:#f4eee4;--mute:#b3a8bf;--brass:#e7b865;--ink:#2a1c06;--out:#ff9685;--in:#74dcb9;
+--hatch:repeating-linear-gradient(135deg,var(--brass) 0 4px,transparent 4px 10px);--display:"Bricolage Grotesque",Manrope,system-ui,sans-serif;--sans:Manrope,system-ui,sans-serif}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:500 17px/1.55 var(--sans)}
+main{max-width:1060px;margin:0 auto;padding:0 24px 80px}
+a{color:var(--brass)}
+.hero{padding:72px 0 48px}
+.hero h1{font:800 clamp(46px,9vw,104px)/.95 var(--display);letter-spacing:-.04em;margin:0;max-width:11ch}
+.hero p{font-size:21px;max-width:44ch;color:var(--mute);margin:26px 0 0}
+.heal{display:flex;height:26px;gap:4px;margin:42px 0 12px}.heal i{display:block;border-radius:6px}.heal .done{background:var(--in);flex:1;animation:grow 1.8s .3s cubic-bezier(.2,.8,.2,1) both}.heal .gap{background:var(--hatch);outline:1px solid var(--brass);outline-offset:-1px;flex:.0001;animation:shrink 1.8s .3s cubic-bezier(.2,.8,.2,1) both}
+@keyframes grow{from{flex:.4}to{flex:1}}@keyframes shrink{from{flex:.6}to{flex:.0001;opacity:0}}
+.cap{font-size:14px;color:var(--mute)}
+.cta{display:inline-block;background:var(--brass);color:var(--ink);font-weight:800;padding:15px 24px;border-radius:15px;text-decoration:none;margin-top:30px}
+h2.part{font:800 clamp(30px,5vw,48px)/1.05 var(--display);letter-spacing:-.025em;margin:72px 0 22px}
+.lead{max-width:60ch;color:var(--mute);margin:-8px 0 26px}
+.feature{background:var(--rise);border-radius:26px;padding:clamp(22px,4vw,40px);display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:36px;align-items:start}
+.feature h3{font:800 clamp(34px,5vw,54px)/1 var(--display);letter-spacing:-.03em;margin:0 0 12px}
+.feature ul{margin:14px 0 0;padding-left:20px}.feature li{margin:9px 0}
+.ledger{background:var(--bg);border-radius:18px;padding:18px}.ledger b{font:800 34px var(--display);display:block;letter-spacing:-.02em}.ledger .r{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}.in{color:var(--in)}.out{color:var(--out)}.small{font-size:14px;color:var(--mute)}
+.epic{display:grid;grid-template-columns:minmax(150px,240px) minmax(0,1fr) minmax(90px,120px);gap:22px;padding:24px 0;border-top:1px solid var(--line);align-items:baseline}
+.epic h3{font:800 25px/1.1 var(--display);margin:0;letter-spacing:-.015em}.epic p{margin:0;max-width:62ch}.epic .m{color:var(--mute);font-size:15px;margin-top:8px}
+.rel{font-size:13px;font-weight:800;color:var(--brass);text-align:right}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.step{background:var(--rise);border-radius:18px;padding:18px}.step b{font:800 26px var(--display);color:var(--brass);display:block}.step p{margin:8px 0 0;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:12px 12px 12px 0;border-top:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:700;border-top:0}.wrap{overflow-x:auto}
+.ask{background:var(--rise);border-radius:18px;padding:20px 22px;margin-bottom:10px}.ask b{display:block;font:800 19px/1.25 var(--display)}.ask p{margin:7px 0 0;color:var(--mute);font-size:15.5px}.ask em{color:var(--brass);font-style:normal;font-weight:700}
+.no{columns:2;column-gap:32px;margin:0;padding-left:20px}.no li{margin-bottom:8px;break-inside:avoid}
+@media(max-width:760px){.feature{grid-template-columns:1fr}.epic{grid-template-columns:1fr;gap:6px}.rel{text-align:left}.steps{grid-template-columns:1fr 1fr}.no{columns:1}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.heal .gap{display:none}}
+</style>
+</head>
+<body>
+<main>
+<section class="hero">
+  <h1>Every rupee, explained.</h1>
+  <p>Kaasu V2 turns a budget tracker into a private record of your money life: every payment, event and friend, with nothing leaving your phone.</p>
+  <div class="heal" role="img" aria-label="A hatched gap in the money bar closes until it is fully explained"><i class="done"></i><i class="gap"></i></div>
+  <div class="cap">Hatched money is unexplained. V2's job is to make that bar go solid.</div>
+  <a class="cta" href="https://app.superset.sh/page/kaasu-v2-prototype-zy2cwl" target="_blank" rel="noopener">Open the clickable prototype</a>
+</section>
+
+<h2 class="part">The headline: Events and Friends</h2>
+<p class="lead">Your idea, and the feature that makes Kaasu unlike a normal expense app. Money isn't only categories. It's Goa, Arun's wedding, and every Diwali.</p>
+<section class="feature">
+  <div>
+    <h3>Every event, kept for good.</h3>
+    <ul>
+      <li><b>One tap from a payment.</b> While Goa is active, each new payment offers "Add to Goa trip".</li>
+      <li><b>Splits that settle themselves.</b> Log who paid, and Kaasu finds the fewest payments to make everyone even.</li>
+      <li><b>Collect with a QR.</b> Drawn on your phone with no internet. A matching credit message can then mark it paid.</li>
+      <li><b>A lifetime page for each friend.</b> Net balance, every event together, and how quickly they usually repay.</li>
+      <li><b>Year against year.</b> See how Diwali 2026 compares with the last two, by category, before you spend.</li>
+    </ul>
+  </div>
+  <div class="ledger" aria-label="Example event">
+    <span class="small">Goa trip, 6 expenses, 4 people</span>
+    <b>₹58,400</b>
+    <div class="r"><span>Arun pays you</span><span class="in">₹11,100</span></div>
+    <div class="r"><span>Karthik pays Priya</span><span>₹9,700</span></div>
+    <div class="r small"><span>Your share</span><span>₹14,700</span></div>
+    <div class="small" style="margin-top:8px">Demo figures, calculated by the prototype.</div>
+  </div>
+</section>
+
+<h2 class="part">All the epics</h2>
+<div>
+  <article class="epic"><h3>Foundation</h3><div><p>Fixes from your phone test, editing for everything, and safe upgrades from V1 data.</p></div><div class="rel">1.1</div></article>
+  <article class="epic"><h3>Teach Kaasu</h3><div><p>When a message is misread, tap the amount and payee once. Kaasu learns that format and re-checks older messages.</p><p class="m">Plus sender controls, so you decide which numbers count as banks.</p></div><div class="rel">1.1</div></article>
+  <article class="epic"><h3>Instant Capture</h3><div><p>Pay, and your lock screen asks what it was for. One tap and it's logged, without opening the app.</p><p class="m">Must be proven on your phone first, because battery savers can delay it.</p></div><div class="rel">2.0</div></article>
+  <article class="epic"><h3>Accounts</h3><div><p>Banks, cards and cash with a net worth view. Transfers to yourself and card bills never count as spending.</p></div><div class="rel">2.0</div></article>
+  <article class="epic"><h3>Truth Check</h3><div><p>Compare the balance in your bank's SMS with Kaasu's number, then find what explains any gap.</p><p class="m">Depends on your banks including balances in their messages.</p></div><div class="rel">2.0</div></article>
+  <article class="epic"><h3>Vault</h3><div><p>Fingerprint lock, a veil that hides every amount, encrypted storage, automatic backups, and a screen showing what the app can't do.</p></div><div class="rel">2.0</div></article>
+  <article class="epic"><h3>Events and Friends</h3><div><p>The headline above. It only needs Foundation, so it can move earlier if you want it first.</p></div><div class="rel">2.1</div></article>
+  <article class="epic"><h3>Everywhere</h3><div><p>Home-screen widgets for safe-to-spend, active events and money to collect, plus a quick settings tile and shortcuts.</p></div><div class="rel">2.1</div></article>
+  <article class="epic"><h3>Foresight</h3><div><p>A daily safe-to-spend number, month-end forecast, what-if slider, unusual spend alerts and subscription detection, all calculated locally.</p></div><div class="rel">2.2</div></article>
+  <article class="epic"><h3>Ask Kaasu</h3><div><p>Type "tea last month" or "what does Arun owe me" and get an exact answer, offline. If it doesn't understand, it says so rather than guessing a number.</p></div><div class="rel">2.2</div></article>
+  <article class="epic"><h3>Goals and EMIs</h3><div><p>Savings jars and loan timelines with finish dates, set aside before safe-to-spend is calculated.</p></div><div class="rel">2.2</div></article>
+  <article class="epic"><h3>Money Story</h3><div><p>Your month or year as an animated recap, made on the phone. Hide amounts before you share it.</p></div><div class="rel">2.2</div></article>
+</div>
+
+<h2 class="part">How it would ship</h2>
+<div class="steps">
+  <div class="step"><b>1.1</b><p>Solid on your real messages, and everything is editable.</p></div>
+  <div class="step"><b>2.0</b><p>Captures instantly, reconciles, and is locked down.</p></div>
+  <div class="step"><b>2.1</b><p>Events, friends and widgets.</p></div>
+  <div class="step"><b>2.2</b><p>Forecasts, questions, goals and stories.</p></div>
+</div>
+
+<h2 class="part">How real is each promise?</h2>
+<p class="lead">Nothing here is built in the app yet. This is where I expect difficulty.</p>
+<div class="wrap"><table>
+  <thead><tr><th>Feature</th><th>Confidence</th><th>What could go wrong</th></tr></thead>
+  <tbody>
+    <tr><td>Events, splits, friends, Ask, goals, stories</td><td>High</td><td>Mostly app logic. Careful accounting rules are the main work.</td></tr>
+    <tr><td>Accounts and transfer detection</td><td>Medium</td><td>Two messages can look unrelated, so early versions ask you to confirm.</td></tr>
+    <tr><td>Instant capture</td><td>Medium</td><td>Some phones delay background work. Scanning on open stays as a backup.</td></tr>
+    <tr><td>Truth Check</td><td>Medium</td><td>Needs balances in SMS. Your real messages will settle this.</td></tr>
+    <tr><td>Forecasting</td><td>Medium</td><td>Needs about a month of history before it's trustworthy.</td></tr>
+    <tr><td>UPI QR collection</td><td>Medium</td><td>Payment apps may limit some accounts. Needs testing with real apps.</td></tr>
+    <tr><td>Encrypted database</td><td>Medium</td><td>Moving V1 data needs great care. A backup comes first.</td></tr>
+    <tr><td>Widgets and quick tile</td><td>Medium</td><td>Native Android work outside React, with limited refresh rates.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 class="part">Decisions I need from you</h2>
+<div class="ask"><b>When should Events and Friends ship?</b><p><em>My pick: 2.1.</em> Capture and accuracy come first, so events fill up on their own. It can move to 2.0 if it matters most to you.</p></div>
+<div class="ask"><b>You pay ₹6,000 for 4 people. What counts as your spending?</b><p><em>My pick: ₹1,500, your share.</em> The other ₹4,500 becomes money owed to you.</p></div>
+<div class="ask"><b>A friend pays and you owe a share. When does it count?</b><p><em>My pick: immediately.</em> The spend happened then, even if you pay them back later.</p></div>
+<div class="ask"><b>Should settling simplify across the group?</b><p><em>My pick: yes.</em> Fewer payments, though you may end up paying someone other than who originally paid.</p></div>
+<div class="ask"><b>Should lock-screen notifications show amounts?</b><p><em>My pick: yes by default,</em> with a setting to hide them.</p></div>
+
+<h2 class="part">What I'd keep out</h2>
+<ul class="no">
+  <li>Cloud sync or accounts</li>
+  <li>Cloud AI reading your messages</li>
+  <li>Bank linking</li>
+  <li>Paying from inside Kaasu</li>
+  <li>iPhone, because the SMS core wouldn't work there as far as I know</li>
+</ul>
+<p class="cap" style="margin-top:36px">Full detail for building: docs/agent-context/V2-PLAN.md. All figures shown here are demo data.</p>
+</main>
+</body>
+</html>
