@@ -1,6 +1,6 @@
 # Kaasu V2 plan
 
-Status: proposal awaiting the user's answers in `V2-QUESTIONS.md`. Do not start production code until approved.
+Status: approach and release order approved by the user on 2026-11-07. Do not start production code until the implementation plan is approved.
 Prototypes: `prototype/kaasu-v2-overview.html` and `prototype/kaasu-v2-prototype.html`. V1 baseline: `STATUS.md` and `KNOWN-GAPS.md`.
 
 ## Promise
@@ -11,9 +11,10 @@ Know where every rupee went, who owes what, and what you can safely spend today,
 
 - The APK keeps no `INTERNET` permission. No accounts, cloud sync, cloud AI or bank linking.
 - Android only, sideloaded. Google Play's SMS policy rules it out.
+- Audience (user, 2026-11-07): for now, an experimental project only for the user, with many advanced features. Rationale: `research/v2-recommended-approach.md`.
 - Money stays integer paise. SMS and imported files stay hostile input.
 - Every new table needs a migration that preserves V1 data. Backups need a new version that still opens V1 files.
-- Implementation follows TDD and the device test in `scripts/e2e-device.mjs`.
+- Implementation follows TDD and the testing levels in `RULES.md`. No emulator.
 
 ## Build order
 
@@ -39,12 +40,26 @@ flowchart LR
 
 | Release | Epics | Outcome |
 |---|---|---|
-| 1.1 | E0, E2, E12 part 1 | Solid on real SMS, you decide what gets read, and everything is editable |
-| 2.0 | E1, E4, E3, E11, E12 part 2 | Captures instantly, reconciles, is locked down, and offers presets |
-| 2.1 | E5, E9, E12 part 3 | Events, friends, widgets, rules and undo |
-| 2.2 | E6, E7, E8, E10 | Forecasting, questions, goals and stories |
+| 1.1 Trust | E0, E12 part 1, balance extraction, masked SMS corpus | You decide what gets read, your data migrates safely, and everything is editable |
+| 1.2 Accounts | E4, E3, E2, #2, #3, #4 | Per-account tracking, balance checks and teaching the parser |
+| 1.3 Instant | E1, E12 part 2, E11 automatic backup and app lock, #1, #5 | Payments prompt you instantly, data is protected, and presets arrive |
+| 2.0 Together | E5 | Events, friends and shared costs |
+| 2.1 Foresight | E6, E7, E8, #6, #7, #8 | Forecasting, questions and goals |
+| 2.2 Polish | E9, E10, E11 database encryption, E12 part 3, #9 | Widgets, stories, encryption, rules, undo and layout |
 
-Recommendation: if the user wants Events & Friends sooner, move E5 to 2.0. It only needs E0.
+Use each release on the real phone for about a week before starting the next. `#n` means an issue on `forked-online/kaas-uh`:
+
+- #1 Bills from SMS
+- #2 Refund matching
+- #3 Cash wallet
+- #4 Payee pages
+- #5 Quick add
+- #6 Calendar view
+- #7 Subscription watch
+- #8 Salary-day plan
+- #9 Receipts and warranties
+
+Epics E0 to E12 have no issues yet.
 
 ## Epics
 
@@ -56,11 +71,11 @@ Recommendation: if the user wants Events & Friends sooner, move E5 to 2.0. It on
 
 ### E1 Instant Capture
 
-- **Experience:** pay, and a notification appears with one-tap categories, even on the lock screen. If an event is active, it offers that event too.
-- **Build:** manifest `SMS_RECEIVED` receiver protected by `BROADCAST_SMS`, native parser or a stored inbox marker, notification actions with a native handler that writes to SQLite. Add `RECEIVE_SMS`.
-- **Risks:** OEM battery savers can delay delivery. Lock-screen amounts need a privacy setting. Native and JS parsers must not drift, so prefer the receiver only triggering a scan of the JS parser, or share test fixtures.
+- **Experience:** pay, and a notification appears with one-tap categories, even on the lock screen. The entry is logged on next open. If an event is active, it offers that event too.
+- **Build:** manifest `SMS_RECEIVED` receiver protected by `BROADCAST_SMS`, which checks the sender allowlist and posts a notification. A tapped category goes into a small native queue, and JS applies it on next open through `logMessage`, so SQLite keeps one writer. Add `RECEIVE_SMS`.
+- **Risks:** OEM battery savers can delay delivery. Lock-screen amounts need a privacy setting. Any amount in the notification comes from a small display-only native regex, and the JS parser stays the only source of logged amounts.
 - **Fallback:** the V1 scan on open stays as the safety net.
-- **Done when:** on the user's phone, a real payment produces the notification within seconds, with the app closed, and a tap logs it.
+- **Done when:** on the user's phone, a real payment produces the notification within seconds, with the app closed, and a tap logs it by the next open.
 
 ### E2 Teach Kaasu
 
@@ -73,12 +88,12 @@ Recommendation: if the user wants Events & Friends sooner, move E5 to 2.0. It on
 
 - **Experience:** compare the balance the bank reports by SMS with Kaasu's number. Any gap shows hatched, and resolving each cause heals it.
 - **Build:** balance extraction per sender, per-account ledger, gap-finding heuristics, adjustment entries.
-- **Risks:** depends on banks including balances in SMS, which needs checking on the user's real messages. Timing differences between messages can cause false gaps.
+- **Risks:** the user reports that their bank SMS only sometimes include a balance, so a check can only run when one arrives, and the wording is still unseen. Timing differences between messages can cause false gaps.
 - **Done when:** a seeded gap is fully explained in tests, and works on at least one of the user's real accounts.
 
 ### E4 Accounts and Net Worth
 
-- **Experience:** banks, cards and cash with a net worth view. Transfers between your own accounts and credit card bill payments don't count as spending.
+- **Experience:** banks, cards and cash with a net worth view. Track and maintain each bank account separately, as the user asked on 2026-11-07. Transfers between your own accounts and credit card bill payments don't count as spending.
 - **Build:** accounts mapped from masked numbers in SMS, transfer pairing, card liability.
 - **Risks:** a transfer can look like two unrelated messages, so pairing is suggested for confirmation until trust is earned.
 - **Done when:** paying a card bill never double-counts its purchases in tests.
@@ -138,6 +153,7 @@ Requested by the user on 2026-11-07. Headline feature.
 ### E11 Vault
 
 - **Experience:** fingerprint or PIN lock, a privacy veil that hides every amount, an encrypted database, scheduled encrypted backups to a chosen folder, moving to a new phone, and a screen proving what the app can't do.
+- **Releases:** automatic backup and app lock in 1.3, database encryption in 2.2.
 - **Build:** the installed SQLite plugin includes SQLCipher and biometric code, but it has not been exercised. Needs a Keystore-backed key, migration of the V1 unencrypted database, a storage-access folder and background work, and `FLAG_SECURE`.
 - **Risks:** encryption mistakes can lose data, so test migration thoroughly and require a backup first. Folder backups rely on the user's own sync app.
 - **Done when:** the database file is unreadable off-device, and upgrade, lock-out and restore are all tested on a device.
@@ -148,11 +164,11 @@ Requested by the user on 2026-11-07, after V1 read their SMS as soon as permissi
 
 - **Experience:** nothing happens to your data or attention without a rule you chose. Pick a preset on first run, see what would change before it applies, and undo it later.
 - **Part 1, SMS intake (1.1):** no reading until you choose a start point, a dry-run preview by sender, sender approval, native filtering, a counts-only activity log, pause, deleting stored messages, and backlog triage.
-- **Part 2 (2.0):** presets, message-text retention, when Kaasu asks, notification and lock-screen settings.
-- **Part 3 (2.1 onward):** rule builder, per-payee autopilot, undo history and trash, Home layout and feature switches, money rules such as month start day.
-- **Build:** `SmsInboxPlugin` gains sender and date filters. Add a settings model with migrations, and include the settings in backups.
+- **Part 2 (1.3):** presets, message-type switches and minimum amount, when Kaasu asks, notification and lock-screen settings.
+- **Part 3 (2.2):** rule builder, per-payee autopilot, undo history and trash, Home layout and feature switches, budget rollover. Month start day arrives with E6 in 2.1.
+- **Build:** `SmsInboxPlugin` gains `listSenders`, which returns sender names and counts with no text, and `read` takes approved senders. Add a settings model with migrations, and include the settings in backups.
 - **Risks:** Android's `READ_SMS` can't be limited per sender, so this is Kaasu limiting itself and copy must say so. Strict settings can miss real payments. Each setting adds states to test.
-- **Done when:** in a device test with OTP, personal and excluded-sender messages, excluded text never reaches JavaScript, nothing is read before consent, and a preview's counts match what gets added.
+- **Done when:** unit tests and a phone checklist, with OTP, personal and excluded-sender messages, show that excluded text never reaches JavaScript, nothing is read before consent, and a preview's counts match what gets added.
 
 ## Not planned
 
@@ -160,10 +176,11 @@ Cloud sync, cloud AI, bank linking, payments from inside the app, and iPhone. Th
 
 ## Open decisions
 
-All tracked in `V2-QUESTIONS.md`.
+D3, D4, I2, I3 and J6 in `V2-QUESTIONS.md`.
 
 ## Evidence
 
 - Verified in source: SQLite plugin 8.1.1 depends on `net.zetetic:sqlcipher-android` and `androidx.biometric`, and exposes `setEncryptionSecret`.
 - Reported in weak sources, to re-check before building: SMS receiver setup and `BROADCAST_SMS`, and `upi://pay` parameters from a 2017 NPCI draft.
-- Unverified: everything on the user's real phone, including balance wording in their bank SMS.
+- Reported by the user: the restricted settings block appeared and could be overridden in Settings. Bank SMS sometimes include a balance.
+- Unverified: the rest of the behaviour on the user's real phone, including balance wording in their bank SMS.

@@ -1,7 +1,7 @@
 # Status
 
-**Now:** Milestones 1-6 of `PLAN.md` merged to local `main`, not pushed. V2 planning continues on `feature/v2-control-center`. Tested on an Android 15 emulator, not yet on a real phone.
-**Next:** a new session goes through `V2-QUESTIONS.md` with the user. V2 production code waits for approval. Resume steps: `README.md`.
+**Now:** Milestones 1-6 of `PLAN.md` merged to local `main`, not pushed. V2 planning continues on `feature/v2-control-center`. Tested on an Android 15 emulator, plus a partial phone test by the user.
+**Next:** implement `ISSUES-STACK-PLAN.md`, PR by PR, on local branches. Pushing is blocked: `blockers/github-push-denied.md`. Resume steps: `README.md`.
 
 - V1 prototype: `prototype/kaasu-prototype.html`, https://app.superset.sh/page/kaasu-budget-tracker-prototype-7j2wow
 - V2 overview: `prototype/kaasu-v2-overview.html`, https://app.superset.sh/page/kaasu-v2-plan-q2gckz
@@ -24,7 +24,9 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - Record IDs are UUIDs. Merge keeps the phone's version on conflict.
 - Export uses the Android share sheet. Import uses the WebView file input and Android's file picker.
 
-- Stack (user, 2026-11-07): React + Capacitor, built into an APK for personal use.
+- Audience (user, 2026-11-07): for now, an experimental project only for the user, with many advanced features.
+- No emulator (user, 2026-11-07): this machine can't handle it. Testing and machine rules are in `RULES.md`.
+- Stack (user, 2026-11-07): React + Capacitor, built into an APK.
 - SMS access: small custom Android plugin (READ_SMS only) rather than a low-usage community plugin. Scan the inbox on app open.
 - Distribution: direct APK install, not Google Play. Play generally requires apps to be the default SMS handler to request READ_SMS.
 - Android 15 and later block SMS permission for sideloaded apps until the user allows restricted settings. Build this step into onboarding.
@@ -41,3 +43,8 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - 2026-11-07: Full app built. Sonnet subagents reviewed Epic 2, Epics 3-5, and Epic 6 with the fixes. `scripts/e2e-device.mjs` drives the APK on an emulator.
 - 2026-11-07: V1 merged to local `main`. V2 epics and prototypes drafted, with Events and Friends added at the user's request.
 - 2026-11-07: User reported V1 reads SMS immediately after permission is granted, during their phone test. Code confirms an automatic 30-day scan of all senders. Added E12 Control Center, the brainstorm and the question list. Rest of the user's phone test results not yet received.
+- 2026-11-07: User answered A1-A4 and B1. 30-day scan confirmed on their phone, no breakage reported so far, restricted settings block overridden. Per-bank-account tracking added to scope. The user then changed B1 from friends, family and FOSS to a project only for them for now. Wrote `research/v2-recommended-approach.md` as a one-user proposal, not yet approved.
+- 2026-11-07: User approved the approach, said they like most earlier features and want more. Restored the first draft's cuts in later releases, recorded answers, revised the release order in `V2-PLAN.md`, and listed extra feature candidates (K1).
+- 2026-11-07: User chose candidates 1 to 9. Created GitHub issues #1 to #9 on the public `forked-online/kaas-uh`, without labels because the active `gh` account, `vixyz-work`, has READ permission. The issues are authored by that account, not `mrvigneshvt`. The issues cite code that is only on local branches.
+- 2026-11-07: Added `RULES.md` at the user's request. Retired the emulator and `scripts/e2e-device.mjs`. Found that the script would wipe app data and try to delete all SMS on any attached device. With the user's approval, deleted the script and AVD `kaasu35`, and added a root `AGENTS.md` pointing to the rules.
+- 2026-11-07: User asked for issues #1 to #9 as stacked PRs with Sonnet review. Wrote `ISSUES-STACK-PLAN.md`. User approved it, chose a private repo, accepted reduced scope and invented fixtures, and added E12 part 1.
