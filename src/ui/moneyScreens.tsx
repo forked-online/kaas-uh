@@ -9,6 +9,7 @@ import { addDays } from '../domain/dates'
 import { formatInr, parseRupees } from '../domain/money'
 import { prettyPayee } from '../domain/parser'
 import { MAX_QUICK_ADD, parseQuickAdd, type QuickAddResult } from '../domain/quickAdd'
+import { subscriptionWatch } from '../domain/subscriptions'
 import type { Decision, Direction, Message } from '../domain/types'
 import { askNotificationPermission } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
@@ -70,6 +71,9 @@ export function HomeScreen() {
   const lastCash = state.txns.filter((t) => t.cashKind).map((t) => t.date).sort().at(-1)
   const status = smsStatus(state)
   const newSenders = status === 'on' ? state.settings.pendingSenders.length : 0
+  const watch = subscriptionWatch(state)
+  const attention = new Set([...watch.missed, ...watch.priceChanges].map((x) => x.subscriptionId)).size
+  const watchLine = watch.missed.length > 0 && watch.priceChanges.length > 0 ? 'A payment is missing and a price changed' : watch.missed.length > 0 ? 'A payment has not appeared' : 'A price changed'
   return (
     <>
       <div className="scroll navpad">
@@ -86,6 +90,9 @@ export function HomeScreen() {
         </div>
         <div className="card"><b>Cash balance: {cash < 0 ? '−' : ''}{formatInr(Math.abs(cash))}</b><p className="sub">{cash > 0 && lastCash && lastCash <= addDays(today, -30) ? 'What did this cash buy? Add spending or an adjustment.' : 'Add cash spending or an adjustment with Add entry.'}</p><button className="btn alt" onClick={() => go('add')}>Add entry</button></div>
         <button className="alert off" onClick={() => go('bills')}><span className="m"><b>{state.bills.some((b) => b.status === 'pending-confirm') ? 'Confirm a bill sender' : 'Bills'}</b><span>Review due dates and payment reminders</span></span><Icon name="next" /></button>
+        {attention > 0 && (
+          <button className="alert" onClick={() => tab('subs')}><span className="m"><b>{attention === 1 ? '1 subscription needs a look' : `${attention} subscriptions need a look`}</b><span>{watchLine}</span></span><Icon name="next" /></button>
+        )}
         {status === 'off' && (
           <button className="alert off" onClick={() => go('settings')}><span className="m"><b>SMS tracking is off</b><span>Forgotten payments will be missed</span></span><Icon name="next" /></button>
         )}

@@ -9,6 +9,12 @@ const fromUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
 export const localDate = (d: Date = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** A real calendar day, so 2026-02-29 and 2026-13-01 are rejected instead of rolled over. */
+export function isDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false
+  const time = Date.parse(`${text}T00:00:00Z`)
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === text
+}
 export const addDays = (date: string, days: number) => fromUtc(utc(date) + days * 86_400_000)
 export const diffDays = (a: string, b: string) => Math.round((utc(a) - utc(b)) / 86_400_000)
 export const dayOf = (date: string) => parts(date)[2]

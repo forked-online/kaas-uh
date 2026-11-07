@@ -74,7 +74,12 @@ const v1File = (payload: unknown = v1Payload()) => encrypt(JSON.stringify(payloa
 const v2File = (payload: unknown) => encrypt(JSON.stringify(payload), { v: 2 })
 
 // A state with something in every collection. A new collection fails 'has a test fixture' below until it is added here.
-const everything = () => ({ ...v1State(), payeeAliases: [{ id: 'alias-1', name: 'Invented Tea Stall', alias: 'Invented Tea' }], bills: [{ id: 'bill-1', nativeId: '102', sender: 'FAKEBK', amount: 12500, dueDate: '2026-02-01', account: '0000', status: 'active', receivedAt: 1768435200000, updatedAt: 1768435200000 }] }) as AppState
+const everything = () => ({
+  ...v1State(),
+  payeeAliases: [{ id: 'alias-1', name: 'Invented Tea Stall', alias: 'Invented Tea' }],
+  bills: [{ id: 'bill-1', nativeId: '102', sender: 'FAKEBK', amount: 12500, dueDate: '2026-02-01', account: '0000', status: 'active', receivedAt: 1768435200000, updatedAt: 1768435200000 }],
+  subDismissals: [{ id: 'dismiss-1', key: 'inventedmusic', name: 'Invented Music', amount: 19900, cycle: 'Monthly', dismissedAt: '2026-01-20' }],
+}) as AppState
 
 describe('one definition covers every collection', () => {
   it('names every AppState key', () => {
@@ -123,10 +128,10 @@ describe('one definition covers every collection', () => {
   })
 
   it('merge notices a new item in every backed-up list on its own', () => {
-    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills } as unknown as Parameters<typeof mergePlan>[1]
+    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals } as unknown as Parameters<typeof mergePlan>[1]
     const blank: AppState = { ...emptyState(), categories: [] }
     for (const name of BACKUP_LIST_NAMES) {
-      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], rules: {}, [name]: data[name] } as typeof data
+      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], rules: {}, [name]: data[name] } as typeof data
       expect(applyMerge(blank, mergePlan(blank, only), only)[name], name).toEqual(data[name])
     }
   })
@@ -147,6 +152,12 @@ describe('loading stored rows', () => {
     expect(await loadState(spy)).toEqual(migratedState())
     expect(applied).toEqual([{ puts: [row('txns', migratedTxn), stamp(schemaVersion())], deletes: [] }])
     expect([...db.rows.values()]).toEqual([row('txns', migratedTxn), ...v1Rows().slice(1), stamp(schemaVersion())])
+  })
+
+  it('loads a schema 5 database with the new suggestion list empty', async () => {
+    const loaded = await loadState(dbWith([...v1Rows(), stamp(5)]))
+    expect(loaded.subDismissals).toEqual([])
+    expect(loaded.subs).toEqual([V1_SUB])
   })
 
   it('keeps the V1 merge of partial categories', async () => {
@@ -297,7 +308,12 @@ describe('backup versions', () => {
   it('opens a V1 backup file with no data loss', async () => {
     const opened = await openBackup(await v1File(), PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], payeeAliases: [], bills: [] })
+    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], payeeAliases: [], bills: [], subDismissals: [] })
+  })
+
+  it('starts the subscription suggestion list empty for a V1 or schema 5 backup', async () => {
+    expect((await openBackup(await v1File(), PW)).data.subDismissals).toEqual([])
+    expect((await openBackup(await v2File({ ...v1Payload(), payeeAliases: [], bills: [], schema: 5 }), PW)).data.subDismissals).toEqual([])
   })
 
   it('merges and replaces a V1 backup file', async () => {
@@ -329,6 +345,12 @@ describe('backup versions', () => {
   it('still validates what a migration produced', async () => {
     const spoil: Migration = (rows) => rows.map((r) => (r.collection === 'txns' ? { ...r, json: JSON.stringify({ ...V1_TXN, amount: 1.5 }) } : r))
     await expect(openBackup(await v1File(), PW, [spoil])).rejects.toThrow('invalid data')
+  })
+
+  it('rejects a damaged subscription suggestion', async () => {
+    const base = everything()
+    const payload = { ...base, schema: schemaVersion(), subDismissals: [{ ...base.subDismissals[0]!, key: '../invented' }] }
+    await expect(openBackup(await v2File(payload), PW)).rejects.toThrow('invalid data')
   })
 
   it('treats a collection newer than the file as empty, but a missing older one as damage', async () => {

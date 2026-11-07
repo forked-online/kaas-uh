@@ -1,12 +1,12 @@
 # Kaasu agent context
 
-Offline Android budget tracker built with React and Capacitor. V1 is built and tested on an emulator. V2 has an approved approach and release order, with extra features tracked as GitHub issues #1 to #9.
+Offline Android budget tracker built with React and Capacitor. V1 is built and tested on an emulator. V2 has an approved approach and release order, with the first stack open as PRs #10 to #19.
 
 ## Resume here
 
 1. Read `RULES.md`, then `STATUS.md` for current state.
-2. Continue `ISSUES-STACK-PLAN.md`, the approved stack of E12 part 1 and issues #1 to #9.
-3. Remaining items in `V2-QUESTIONS.md` and the rest of `V2-PLAN.md` come after that stack.
+2. The stack in `ISSUES-STACK-PLAN.md` is open as PRs #10 to #19. The user runs the phone checklist in `STATUS.md`, reviews and merges.
+3. Remaining items in `V2-QUESTIONS.md`, issues #8 and #9, and the rest of `V2-PLAN.md` come after that.
 
 ## Files
 
@@ -39,6 +39,6 @@ Private to the user, published with `superset pages publish`.
 ## Outside the repo
 
 - Release keystore: `~/.kaasu/`. Back it up, and never commit or print it.
-- Release APK: `kaasu-1.0.0.apk` in the repo root, ignored by git.
+- Release APKs: `kaasu-1.0.0.apk` and `kaasu-1.1.0.apk` in the repo root, ignored by git.
 - Android emulator: retired, and AVD `kaasu35` deleted. See `RULES.md`.
 - Phone: set `ANDROID_SERIAL` when more than one device is attached.
