@@ -193,11 +193,35 @@ export const updateTxn = (s: AppState, id: string, patch: { categoryId?: string;
   ...s, txns: s.txns.map((t) => (t.id === id ? { ...t, ...patch } : t)),
 })
 
+export function linkRefund(s: AppState, refundId: string, purchaseId: string): AppState {
+  const refund = must(s.txns.find((t) => t.id === refundId), 'This refund')
+  const purchase = must(s.txns.find((t) => t.id === purchaseId), 'This purchase')
+  if (refund.type !== 'in' || refund.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.date > refund.date) throw new Error('Choose a valid purchase and refund')
+  const already = s.txns.filter((t) => t.refundOf === purchase.id && t.id !== refund.id).reduce((sum, t) => sum + t.amount, 0)
+  if (refund.amount > purchase.amount - already) throw new Error('Refunds cannot exceed the purchase')
+  return { ...s, txns: replaceById(s.txns, { ...refund, refundOf: purchase.id }) }
+}
+
+export function refundCandidates(s: AppState, refund: Txn): Txn[] {
+  const key = normalize(refund.payee)
+  const refunded = new Map<string, number>()
+  for (const t of s.txns) if (t.refundOf && t.id !== refund.id) refunded.set(t.refundOf, (refunded.get(t.refundOf) ?? 0) + t.amount)
+  return s.txns.filter((t) => t.type === 'out' && t.categoryId !== 'lent' && t.date <= refund.date && t.amount - (refunded.get(t.id) ?? 0) >= refund.amount)
+    .sort((a, b) => Number(normalize(b.payee) === key) - Number(normalize(a.payee) === key) || b.date.localeCompare(a.date))
+    .slice(0, 5)
+}
+
+const removeTxns = (txns: Txn[], ids: Set<string>) => txns.filter((t) => !ids.has(t.id)).map((t) => {
+  if (!t.refundOf || !ids.has(t.refundOf)) return t
+  const { refundOf: _refundOf, ...unlinked } = t
+  return unlinked
+})
+
 export function deleteTxn(s: AppState, id: string): AppState {
   const target = must(s.txns.find((t) => t.id === id), 'This entry')
   const group = target.messageId ? s.txns.filter((t) => t.messageId === target.messageId) : [target]
   const ids = new Set(group.map((t) => t.id))
-  let next: AppState = { ...s, txns: s.txns.filter((t) => !ids.has(t.id)) }
+  let next: AppState = { ...s, txns: removeTxns(s.txns, ids) }
 
   for (const t of group) {
     if (t.debtId) {
@@ -284,7 +308,7 @@ export function deleteDebt(s: AppState, id: string): AppState {
   return {
     ...s,
     debts: s.debts.filter((d) => d.id !== id),
-    txns: s.txns.filter((t) => !ids.has(t.id)),
+    txns: removeTxns(s.txns, ids),
     messages: s.messages.map((m) => (messageIds.has(m.id) ? { ...m, status: 'pending' as const } : m)),
   }
 }
@@ -315,7 +339,13 @@ export const forgetRule = (s: AppState, key: string): AppState => {
 export function monthTotals(s: AppState, month: string) {
   let income = 0
   let spent = 0
+  const byId = new Map(s.txns.map((t) => [t.id, t]))
   for (const t of s.txns) {
+    if (t.refundOf) {
+      const purchase = byId.get(t.refundOf)
+      if (purchase && monthOf(purchase.date) === month) spent -= t.amount
+      if (purchase) continue
+    }
     if (monthOf(t.date) !== month) continue
     if (t.type === 'in' && t.categoryId !== 'repay') income += t.amount
     if (t.type === 'out' && t.categoryId !== 'lent') spent += t.amount
@@ -323,5 +353,8 @@ export function monthTotals(s: AppState, month: string) {
   const unlogged = pendingMessages(s).filter((m) => m.type === 'out' && monthOf(localDate(new Date(m.receivedAt))) === month).reduce((sum, m) => sum + m.amount, 0)
   return { income, spent, unlogged }
 }
-export const categorySpend = (s: AppState, categoryId: string, month: string) =>
-  s.txns.filter((t) => t.categoryId === categoryId && t.type === 'out' && monthOf(t.date) === month).reduce((sum, t) => sum + t.amount, 0)
+export function categorySpend(s: AppState, categoryId: string, month: string) {
+  const purchases = s.txns.filter((t) => t.categoryId === categoryId && t.type === 'out' && monthOf(t.date) === month)
+  const ids = new Set(purchases.map((t) => t.id))
+  return purchases.reduce((sum, t) => sum + t.amount, 0) - s.txns.reduce((sum, t) => sum + (t.refundOf && ids.has(t.refundOf) ? t.amount : 0), 0)
+}
