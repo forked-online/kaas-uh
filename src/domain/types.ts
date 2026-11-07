@@ -25,6 +25,7 @@ export interface Txn {
   subscriptionId?: string
   subscriptionPrevNext?: string
   subscriptionPrevAmount?: number
+  refundOf?: string | null
 }
 
 export interface Subscription {

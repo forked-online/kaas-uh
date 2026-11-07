@@ -113,7 +113,7 @@ const isDirection = (x: unknown) => x === 'in' || x === 'out'
 const validTxn = (t: Txn) =>
   isId(t.id) && isDirection(t.type) && isAmount(t.amount) && isId(t.categoryId) && isText(t.payee) && isText(t.note) && isDate(t.date) &&
   (t.source === 'sms' || t.source === 'manual') && isOptionalId(t.messageId) && isOptionalId(t.debtId) && isOptionalId(t.subscriptionId) &&
-  (t.subscriptionPrevNext === undefined || isDate(t.subscriptionPrevNext)) && (t.subscriptionPrevAmount === undefined || isAmount(t.subscriptionPrevAmount))
+  (t.subscriptionPrevNext === undefined || isDate(t.subscriptionPrevNext)) && (t.subscriptionPrevAmount === undefined || isAmount(t.subscriptionPrevAmount)) && (t.refundOf === null || isOptionalId(t.refundOf))
 const validSub = (x: Subscription) =>
   isId(x.id) && isText(x.name) && isAmount(x.amount) && (x.cycle === 'Monthly' || x.cycle === 'Yearly') && isDate(x.next) &&
   Number.isInteger(x.anchorDay) && x.anchorDay >= 1 && x.anchorDay <= 31 && isId(x.categoryId) && isText(x.match) && typeof x.active === 'boolean'
@@ -151,6 +151,16 @@ function validate(o: Record<string, unknown>): BackupData {
   }
   const debts = new Set(lists.debts.map((d) => d.id))
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
+  const purchases = new Map(lists.txns.map((t) => [t.id, t]))
+  const refunded = new Map<string, number>()
+  for (const t of lists.txns) {
+    if (!t.refundOf) continue
+    const purchase = purchases.get(t.refundOf)
+    if (!purchase || t.type !== 'in' || t.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.date > t.date) fail('refund link')
+    const total = (refunded.get(purchase.id) ?? 0) + t.amount
+    if (!Number.isSafeInteger(total) || total > purchase.amount) fail('refund amount')
+    refunded.set(purchase.id, total)
+  }
   return Object.fromEntries([
     ...BACKUP_LIST_NAMES.map((name) => [name, lists[name]]),
     ...BACKUP_META_NAMES.map((name) => {
@@ -194,7 +204,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   const taken = new Set(s.txns.flatMap((t) => (t.messageId ? [t.messageId] : [])))
   const localDebts = new Map(s.debts.map((x) => [x.id, x]))
   const relinked: Message[] = []
-  const txns = fresh(s.txns, d.txns).flatMap((t) => {
+  let txns = fresh(s.txns, d.txns).flatMap((t) => {
     // The phone's version of a debt wins, so entries only the backup knows about would unbalance it.
     const debt = t.debtId ? localDebts.get(t.debtId) : undefined
     if (debt && !debt.events.some((e) => e.txnId === t.id)) {
@@ -206,6 +216,21 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     if (taken.has(local.id) && !relinked.some((m) => m.id === local.id)) return []
     if (!relinked.some((m) => m.id === local.id)) relinked.push(local)
     return [{ ...t, messageId: local.id }]
+  })
+  const purchases = new Map([...s.txns, ...txns].map((t) => [t.id, t]))
+  const refunded = new Map<string, number>()
+  for (const t of s.txns) if (t.refundOf) refunded.set(t.refundOf, (refunded.get(t.refundOf) ?? 0) + t.amount)
+  txns = txns.map((t) => {
+    if (!t.refundOf) return t
+    const purchase = purchases.get(t.refundOf)
+    const total = (refunded.get(t.refundOf) ?? 0) + t.amount
+    if (purchase && purchase.type === 'out' && purchase.categoryId !== 'lent' && t.type === 'in' && t.categoryId === 'refund' && purchase.date <= t.date && Number.isSafeInteger(total) && total <= purchase.amount) {
+      refunded.set(t.refundOf, total)
+      return t
+    }
+    conflicts++
+    const { refundOf: _refundOf, ...unlinked } = t
+    return unlinked
   })
   return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts } as unknown as MergePlan
 }

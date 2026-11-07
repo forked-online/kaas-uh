@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { addCycle, formatDate, formatMonth, localDate, monthOf } from '../domain/dates'
 import { LONG_QUEUE, smsStatus } from '../domain/intake'
 import {
-  addManualTxn, categoryOf, debtLeft, deleteTxn, ignoreMessage, logBatch, logMessage, monthTotals, openDebts, pendingMessages, suggestDecision, updateTxn,
+  addManualTxn, categoryOf, debtLeft, deleteTxn, ignoreMessage, linkRefund, logBatch, logMessage, monthTotals, openDebts, pendingMessages, refundCandidates, suggestDecision, updateTxn,
 } from '../domain/ledger'
 import { addDays } from '../domain/dates'
 import { formatInr, parseRupees } from '../domain/money'
@@ -147,12 +147,14 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const [categoryId, setCategoryId] = useState<string | null>('categoryId' in suggestion ? suggestion.categoryId : null)
   const [remember, setRemember] = useState(false)
   const [note, setNote] = useState('')
+  const [refundPurchaseId, setRefundPurchaseId] = useState<string | null>(null)
   const [debtId, setDebtId] = useState<string | null>('debtId' in suggestion ? suggestion.debtId : null)
   const [person, setPerson] = useState('')
   const [askOn, setAskOn] = useState(addDays(localDate(), 14))
   const subscription = state.subs.find((x) => 'subscriptionId' in suggestion && x.id === suggestion.subscriptionId)
   const picked = state.debts.find((d) => d.id === debtId)
   const small = pendingMessages(state).filter((x) => x.type === 'out' && x.amount <= SMALL_PAYMENT).length
+  const refundSuggestions = purpose === 'income' && categoryId === 'refund' ? refundCandidates(state, { id: '', type: 'in', amount: m.amount, categoryId: 'refund', payee: name, note: '', date: localDate(new Date(m.receivedAt)), source: 'sms' }) : []
 
   const options: [Purpose, string][] = isOut
     ? [['expense', 'Expense'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
@@ -193,6 +195,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
             <label className="f">Category{'fromRule' in suggestion && suggestion.fromRule ? ', from your saved rule' : ''}</label>
             <CategoryGrid kind={m.type as Direction} value={categoryId} onChange={setCategoryId} />
             <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Always use this for {name}</label>
+            {purpose === 'income' && categoryId === 'refund' && <><label className="f">Original purchase, if known</label><p className="sub">Choose one to link it. You can leave it unlinked and decide later.</p><div className="chips">{refundSuggestions.map((t) => <button key={t.id} className={`chip ${refundPurchaseId === t.id ? 'on' : ''}`} onClick={() => setRefundPurchaseId(refundPurchaseId === t.id ? null : t.id)}>{t.payee}, {formatDate(t.date)}, {formatInr(t.amount)}</button>)}</div></>}
           </>
         )}
         {purpose === 'subscription' && subscription && (
@@ -221,7 +224,11 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
         <input className="i" id="note" value={note} placeholder="Tea with team" onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className="dock">
-        <button className="btn" disabled={!ready} onClick={() => { if (ready) finish((s) => logMessage(s, m.id, ready), `${formatInr(m.amount)} logged`) }}>Log {formatInr(m.amount)}</button>
+        <button className="btn" disabled={!ready} onClick={() => { if (ready) finish((s) => {
+          const logged = logMessage(s, m.id, ready)
+          const refund = logged.txns.find((t) => t.messageId === m.id)
+          return ready.kind === 'income' && ready.categoryId === 'refund' && refundPurchaseId && refund ? linkRefund(logged, refund.id, refundPurchaseId) : logged
+        }, `${formatInr(m.amount)} logged`) }}>Log {formatInr(m.amount)}</button>
         <div className="acts">
           <button onClick={() => { if (position + 1 >= total) { tab('home'); toast('Still waiting. They stay on Home.') } else onLater() }}>Ask me later</button>
           <button onClick={() => finish((s) => ignoreMessage(s, m.id), 'Ignored')}>Not a real spend</button>
@@ -352,15 +359,18 @@ export function TxnScreen() {
   if (!txn) return <Missing />
   const message = state.messages.find((m) => m.id === txn.messageId)
   const fixed = txn.categoryId === 'lent' || txn.categoryId === 'repay'
+  const purchase = state.txns.find((t) => t.id === txn.refundOf)
+  const candidates = txn.type === 'in' && txn.categoryId === 'refund' && !purchase ? refundCandidates(state, txn) : []
   return (
     <div className="scroll">
       <Header title="Entry" />
       <div className={`bigamt ${txn.type}`} style={{ marginTop: 0 }}>{txn.type === 'out' ? '−' : '+'}{formatInr(txn.amount)}</div>
       <p className="sub">{txn.payee}, {formatDate(txn.date)}</p>
       {message && <div className="sms"><small>Original message</small>{message.body}</div>}
-      {fixed ? <div className="hint">Linked to a debt, so it does not count as income or spending.</div> : (
+      {fixed ? <div className="hint">Linked to a debt, so it does not count as income or spending.</div> : purchase ? <div className="hint">Refund for {purchase.payee} on {formatDate(purchase.date)}. It reduces spending in the purchase month.</div> : (
         <><label className="f">Category</label><CategoryGrid kind={txn.type} value={txn.categoryId} onChange={(categoryId) => update((s) => updateTxn(s, txn.id, { categoryId }))} /></>
       )}
+      {txn.type === 'in' && txn.categoryId === 'refund' && !purchase && <><label className="f">Link to a purchase</label><p className="sub">Choose the original purchase. Until linked, this remains income.</p>{candidates.length ? <div className="chips">{candidates.map((t) => <button key={t.id} className="chip" onClick={() => update((s) => linkRefund(s, txn.id, t.id), 'Refund linked')}>{t.payee}, {formatDate(t.date)}, {formatInr(t.amount)}</button>)}</div> : <p className="sub">No eligible purchases yet. You can link this later.</p>}</>}
       <label className="f" htmlFor="tnote">Note</label>
       <input className="i" id="tnote" value={note} onChange={(e) => setNote(e.target.value)} />
       <button className="btn" onClick={() => { if (update((s) => updateTxn(s, txn.id, { note }), 'Changes saved')) back() }}>Save changes</button>

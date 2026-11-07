@@ -35,6 +35,8 @@ const v1State = () => ({
   settings: { ...emptyState().settings, ...V1_SETTINGS },
 })
 const v1Payload = () => ({ txns: [V1_TXN], subs: [V1_SUB], debts: [V1_DEBT], messages: [V1_MESSAGE], categories: [V1_CATEGORY], rules: V1_RULES })
+const migratedTxn = { ...V1_TXN, refundOf: null }
+const migratedState = () => ({ ...v1State(), txns: [migratedTxn] })
 
 const dbWith = (rows: Row[]) => {
   const db = new MemoryDb()
@@ -142,9 +144,9 @@ describe('loading stored rows', () => {
   it('loads a V1 database with no data loss, then stamps it atomically', async () => {
     const db = dbWith(v1Rows())
     const { spy, applied } = spied(db)
-    expect(await loadState(spy)).toEqual(v1State())
-    expect(applied).toEqual([{ puts: [stamp(schemaVersion())], deletes: [] }])
-    expect([...db.rows.values()]).toEqual([...v1Rows(), stamp(schemaVersion())])
+    expect(await loadState(spy)).toEqual(migratedState())
+    expect(applied).toEqual([{ puts: [row('txns', migratedTxn), stamp(schemaVersion())], deletes: [] }])
+    expect([...db.rows.values()]).toEqual([row('txns', migratedTxn), ...v1Rows().slice(1), stamp(schemaVersion())])
   })
 
   it('keeps the V1 merge of partial categories', async () => {
@@ -163,7 +165,7 @@ describe('loading stored rows', () => {
     const db = dbWith(v1Rows())
     await loadState(db)
     const { spy, applied } = spied(db)
-    expect(await loadState(spy)).toEqual(v1State())
+    expect(await loadState(spy)).toEqual(migratedState())
     expect(applied).toEqual([])
   })
 
@@ -248,14 +250,14 @@ describe('loading stored rows', () => {
     await expect(loadState(db)).rejects.toThrow('write failed')
     expect([...db.rows.values()]).toEqual(v1Rows())
     db.fail = false
-    expect(await loadState(db)).toEqual(v1State())
+    expect(await loadState(db)).toEqual(migratedState())
   })
 
   it('still opens the data when only the version stamp cannot be written, and reports it', async () => {
     const db = dbWith(v1Rows())
     db.fail = true
     const reported: unknown[] = []
-    expect(await loadState(db, undefined, (cause) => reported.push(cause))).toEqual(v1State())
+    expect(await loadState(db, [], (cause) => reported.push(cause))).toEqual(v1State())
     expect(reported).toHaveLength(1)
     expect([...db.rows.values()]).toEqual(v1Rows())
   })
@@ -295,13 +297,13 @@ describe('backup versions', () => {
   it('opens a V1 backup file with no data loss', async () => {
     const opened = await openBackup(await v1File(), PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual(v1Payload())
+    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn] })
   })
 
   it('merges and replaces a V1 backup file', async () => {
     const { data } = await openBackup(await v1File(), PW)
     const merged = applyMerge(emptyState(), mergePlan(emptyState(), data), data)
-    expect(merged.txns).toEqual([V1_TXN])
+    expect(merged.txns).toEqual([migratedTxn])
     expect(merged.rules).toEqual(V1_RULES)
     expect(merged.categories.at(-1)).toEqual(V1_CATEGORY)
     const replaced = applyReplace(emptyState(), data)
@@ -317,7 +319,7 @@ describe('backup versions', () => {
   })
 
   it('runs only later migrations on a v2 file, which records its schema', async () => {
-    const file = await createBackup(v1State() as AppState, PW, TODAY)
+    const file = await v2File({ ...v1Payload(), schema: 1 })
     const { data } = await openBackup(file, PW, [noteAll('-a')])
     expect(data.txns[0]?.note).toBe('chai-a')
     const second = await v2File({ ...v1Payload(), schema: 2 })

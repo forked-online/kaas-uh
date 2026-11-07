@@ -47,7 +47,11 @@ export const BACKUP_META_NAMES = names<BackupMetaName>((d) => d.kind === 'meta' 
  * Rows suit a migration better than AppState, because they may be partial: defaults are only saved once edited.
  */
 export type Migration = (rows: Row[]) => Row[]
-export const MIGRATIONS: readonly Migration[] = []
+export const MIGRATIONS: readonly Migration[] = [(rows) => rows.map((r) => {
+  if (r.collection !== 'txns') return r
+  const value = parseRow(r)
+  return { ...r, json: JSON.stringify({ ...value, refundOf: null }) }
+})]
 export const schemaVersion = (migrations: readonly Migration[] = MIGRATIONS) => migrations.length + 1
 
 /** V1 stored no version, so a database without this row is schema 1. */
