@@ -1,6 +1,6 @@
 # Issues #1 to #9: stacked PR plan
 
-Status: approved by the user on 2026-11-07. Being implemented autonomously on local branches while the user is away. Progress is in the `STATUS.md` ledger. If a push is denied, see `blockers/github-push-denied.md`.
+Status: implemented through PR 9 on 2026-11-07. PRs 10 and 11 are skipped for now. Results and the phone checklist are in `STATUS.md`.
 
 The user asked for all nine issues to be implemented, each reviewed by a Sonnet agent, as stacked PRs they can review, approve and release together. This replaces `V2-PLAN.md`'s order and the week of phone use between releases for these issues only. E0 to E12 stay in `V2-PLAN.md`.
 

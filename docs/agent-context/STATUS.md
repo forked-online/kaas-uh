@@ -1,11 +1,63 @@
 # Status
 
-**Now:** Milestones 1-6 of `PLAN.md` merged to local `main`, not pushed. V2 planning continues on `feature/v2-control-center`. Tested on an Android 15 emulator, plus a partial phone test by the user.
-**Next:** implement `ISSUES-STACK-PLAN.md`, PR by PR. Resume steps: `README.md`.
+**Now:** The V2 PR stack is open as #10 to #19, unmerged. Release APK 1.1.0 is built from its top. All testing is automated or in a browser, with invented data. Nothing in this stack has run on a phone.
+**Next:** the user runs the phone checklist below, reviews, and merges from #10 upward. Then masked real SMS samples, then #8 and #9, which were skipped for now. Resume steps: `README.md`.
 
 - V1 prototype: `prototype/kaasu-prototype.html`, https://app.superset.sh/page/kaasu-budget-tracker-prototype-7j2wow
 - V2 overview: `prototype/kaasu-v2-overview.html`, https://app.superset.sh/page/kaasu-v2-plan-q2gckz
 - V2 prototype: `prototype/kaasu-v2-prototype.html`, https://app.superset.sh/page/kaasu-v2-prototype-zy2cwl
+
+## Stack release 1.1.0
+
+Built on 2026-11-07 from `feature/subscription-watch`, the top of the stack: 25 test files, 652 tests passed, `pnpm typecheck` clean.
+
+- APK: `kaasu-1.1.0.apk` in the repo root, ignored by git. 12,408,949 bytes. SHA-256 `d37df3b33f1a1313fb0ab59a6eea91fd26bf70b6ca0988b7ee43128f32a9df29`.
+- Package `app.kaasu`, versionCode 2, version 1.1.0. Signed with the same certificate as `kaasu-1.0.0.apk`, confirmed with `apksigner`. `INTERNET` isn't among its permissions, confirmed with `aapt2`.
+- Keep `kaasu-1.0.0.apk` and a backup made by 1.0.0. Android won't install 1.0.0 over 1.1.0 without erasing data, and 1.0.0 can't open the newer backups.
+
+| PR | Work | Issue | Review |
+|---|---|---|---|
+| #10 | Docs and rules | | None needed, docs only |
+| #11 | Storage migrations | | Sonnet |
+| #12 | SMS consent | E12 part 1 | Sonnet, twice |
+| #13 | Refund matching | Closes #2 | Sonnet. Its last small fixes were read by the orchestrator |
+| #14 | Cash wallet | Part of #3 | Sonnet, twice. The final rule was specified and read by the orchestrator |
+| #15 | Payee pages | Closes #4 | Sonnet. Its fixes were read by the orchestrator |
+| #16 | Bills from SMS | Part of #1 | Sonnet, then the orchestrator's old-versus-new parser comparison |
+| #17 | Quick add | Closes #5 | Orchestrator only |
+| #18 | Calendar | Part of #6 | Orchestrator only |
+| #19 | Subscription watch | Closes #7 | Orchestrator only |
+
+Skipped for now: #8 salary-day plan and #9 receipts and warranties. Implementation moved from Claude to GPT-6.1 Terra to DeepSeek V4.1 Flash as limits and the user's choices changed. Commit trailers show which.
+
+### Unverified
+
+- Nothing has run on a real phone or on real SQLite, including the upgrade from 1.0.0 to schema 6.
+- Every SMS format is invented. Bills and ATM detection are the most likely to need tuning. Sender header formats and the likely-bank list are also unverified.
+- `SmsInboxPlugin` content queries have only compile and JVM rule coverage. The SMS-permission wording on screen wasn't re-checked in Android docs.
+- One SMS scan test depends on the time of day on PRs #12 to #15 alone. #16 fixes it.
+
+### Phone checklist
+
+Full per-feature steps are in each PR description. Stop and report at any failure, and never uninstall to get past one.
+
+1. Make a backup in 1.0.0 and keep the file off the phone. Expected: backup saved.
+2. `adb install -r kaasu-1.1.0.apk`. Expected: it installs over 1.0.0 without losing data.
+3. Open Kaasu. Expected: all data intact, with no "could not open your data" screen, and "Where should Kaasu start?" with nothing new queued.
+4. Tap "Not now". Expected: Home with everything intact and a prompt.
+5. In the import screen, open the backup from step 1 and check the counts without merging or replacing. Expected: it opens, with the right counts.
+6. Choose a date and tick your banks only. Expected: no personal numbers in the list, and a preview by sender. Confirm. Expected: the number added equals the preview total.
+7. Make a UPI payment with the app open and wait 30 seconds. Expected: it is queued, and the log shows counts only.
+8. Receive an OTP and a message from an unticked sender. Expected: neither appears anywhere in Kaasu.
+9. Pause, make a payment, then resume and catch up. Expected: nothing queued while paused, and queued after catching up.
+10. Link a refund to a purchase. Expected: spending drops by the refund, and it isn't income.
+11. Withdraw from an ATM. Expected: "Move to cash" is suggested, or can be chosen by hand, and spending doesn't change. Add cash spending. Expected: cash falls and spending rises.
+12. Tap a payee on an entry. Expected: history and totals are right. Merge two names, then undo. Expected: totals combine, then return.
+13. When a real bill SMS arrives, confirm the sender. Expected: it appears under Bills, separate from spending, with reminders 3 days before and on the due date. Note any bill misread, or any payment shown as a bill.
+14. Type `tea 20` in Quick add, then `tea 20 30`. Expected: the first previews and saves after you choose a category, and the second is refused.
+15. Open Insights, then Day by day. Expected: the month total equals Home's Spent, and unlogged days are hatched.
+16. Open Subs. Expected: late payments and recent price changes are flagged, and nothing is added without your tap.
+17. Make a new backup and open it. Expected: it opens, with the right counts.
 
 ## Product behavior being tested
 
@@ -72,3 +124,4 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - 2026-11-07: PR 9 review fixes: `mergePlan` now handles `subDismissals` separately, keeps one row per payee and caps imported dismissals at `MAX_DISMISSALS` with a conflict, so merging cannot produce a backup that `validate` refuses; `subscriptionWatch` only alerts on price changes from the last 45 days while `priceChanges` keeps the full history for the subscription detail; `detectRecurring` judges only the latest six charges, so an old pause no longer hides a current plan and `count` is the number judged. Red first: four new tests failed (100+5 merge cap, duplicate dismissal key, old-gap pattern, 46-day alert), then `pnpm typecheck` and `pnpm test` pass (25 files, 652 tests). Browser verified the 45-day cutoff, the detail's full history and the six-charge suggestion with invented data; server stopped. Phone and review remain pending.
 - 2026-11-07: User skipped PR 10 (#8) and PR 11 (#9) for now. The stack ends at PR 9.
 - 2026-11-07: Raised the app to versionCode 2, version 1.1.0, for the stack release.
+- 2026-11-07: Stack complete at #19, within the scope the user set. Built release APK 1.1.0 and wrote the final report and phone checklist above.
