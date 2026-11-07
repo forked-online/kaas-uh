@@ -152,11 +152,15 @@ export function confirmIntake(s: AppState, choice: IntakeChoice, inbox: InboxMes
   if (!validSenderList(approved)) throw new Error(`Choose 1 to ${MAX_SENDERS} senders`)
   if (!Number.isSafeInteger(startMs) || startMs < 0 || startMs > now) throw new Error('Choose a date that has already passed')
   const answered = new Set([...approved, ...declined])
+  const oldDeclined = new Set(s.settings.declinedSenders)
+  const declinedSet = new Set(declined.filter(isValidCore))
+  const retained = s.settings.declinedSenders.filter((name) => declinedSet.has(name) && !approved.includes(name))
+  const fresh = [...declinedSet].filter((name) => !oldDeclined.has(name) && !approved.includes(name)).slice(0, MAX_SENDERS)
   const hadConsent = s.settings.smsStartMs !== null
   const saved = recordScan(withSettings(s, {
     smsEnabled: true, smsStartMs: startMs, approvedSenders: approved,
-    // Past the cap the oldest answers go, and those senders are simply asked about again.
-    declinedSenders: declined.filter(isValidCore).slice(-MAX_SENDERS), sendersCutOff: false,
+    // Keep fresh answers first by choice rank; past the cap the oldest saved answers go.
+    declinedSenders: [...retained, ...fresh].slice(-MAX_SENDERS), sendersCutOff: false,
     pendingSenders: s.settings.pendingSenders.filter((name) => !answered.has(name)),
   }), inbox, now)
   // A sender added later: this read only covered that sender, so the others still need their usual scan.

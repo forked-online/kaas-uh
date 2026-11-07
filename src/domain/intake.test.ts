@@ -250,7 +250,29 @@ describe('confirmIntake', () => {
     const declined = Array.from({ length: MAX_SENDERS + 5 }, (_, i) => `S${i}`)
     const saved = confirmIntake(emptyState(), { ...choice, declined }, [], NOW).settings.declinedSenders
     expect(saved).toHaveLength(MAX_SENDERS)
-    expect(saved.at(-1)).toBe(declined.at(-1))
+    expect(saved.at(-1)).toBe(declined[MAX_SENDERS - 1])
+  })
+  it('keeps newly declined senders ahead of older answers when choices exceed the cap', () => {
+    const old = Array.from({ length: 450 }, (_, i) => `OLD${i}`)
+    const pending = ['NEW0', 'HDFCBK', ...Array.from({ length: 98 }, (_, i) => `NEW${i + 1}`)]
+    const state = consented({ declinedSenders: old, pendingSenders: pending })
+    const declined = senderChoices(state, []).filter((row) => row.name !== 'NEW0' && row.name !== 'INVBNK').map((row) => row.name)
+    expect(declined.length).toBeGreaterThan(MAX_SENDERS)
+    const saved = confirmIntake(state, { startMs: NOW - DAY, approved: ['INVBNK', 'NEW0'], declined }, [], NOW)
+    expect(saved.settings.declinedSenders).toHaveLength(MAX_SENDERS)
+    expect(saved.settings.declinedSenders).toContain('HDFCBK')
+    expect(saved.settings.declinedSenders).not.toContain('OLD0')
+    expect(saved.settings.declinedSenders).toContain('OLD449')
+    expect(noteSenders(saved, [{ name: 'HDFCBK', count: 1 }]).settings.pendingSenders).not.toContain('HDFCBK')
+  })
+  it('keeps highest-ranked newly declined names when they alone exceed the cap', () => {
+    const state = consented()
+    const listed = [{ name: 'HDFCBK', count: 1 }, ...Array.from({ length: MAX_SENDERS + 10 }, (_, i) => ({ name: `NOISE${i}`, count: 1 }))]
+    const declined = senderChoices(state, listed).filter((row) => !row.approved).map((row) => row.name)
+    const saved = confirmIntake(state, { startMs: NOW - DAY, approved: ['INVBNK'], declined }, [], NOW)
+    expect(saved.settings.declinedSenders).toHaveLength(MAX_SENDERS)
+    expect(saved.settings.declinedSenders).toContain('HDFCBK')
+    expect(saved.settings.declinedSenders).not.toContain(declined.at(-1))
   })
   it('clears the cut-off notice, which the next scan sets again if it still applies', () => {
     expect(confirmIntake(consented({ sendersCutOff: true }), choice, [], NOW).settings.sendersCutOff).toBe(false)
