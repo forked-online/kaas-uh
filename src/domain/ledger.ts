@@ -363,22 +363,49 @@ export const forgetRule = (s: AppState, key: string): AppState => {
   return { ...s, rules }
 }
 
-export function monthTotals(s: AppState, month: string) {
-  let income = 0
-  let spent = 0
+/** The spending definition shared by month totals and the calendar: money out, other than lent money and ATM withdrawals. */
+export const isSpending = (t: Txn) => t.type === 'out' && t.categoryId !== 'lent' && t.cashKind !== 'withdrawal'
+
+/** Spending per local date in a month, with linked refunds taken off the purchase's day. */
+export function spendingByDay(s: AppState, month: string): Map<string, number> {
   const byId = new Map(s.txns.map((t) => [t.id, t]))
+  const days = new Map<string, number>()
+  const add = (date: string, amount: number) => days.set(date, (days.get(date) ?? 0) + amount)
   for (const t of s.txns) {
     if (t.refundOf) {
       const purchase = byId.get(t.refundOf)
-      if (purchase && monthOf(purchase.date) === month) spent -= t.amount
-      if (purchase) continue
+      if (purchase && monthOf(purchase.date) === month) add(purchase.date, -t.amount)
+      continue
     }
+    if (monthOf(t.date) === month && isSpending(t)) add(t.date, t.amount)
+  }
+  return days
+}
+
+const pendingOut = (s: AppState) => pendingMessages(s).filter((m) => m.type === 'out' && suggestDecision(s, m).kind !== 'cash')
+
+/** Pending money out per local date in a month, using the same exclusions as monthTotals. */
+export function unloggedByDay(s: AppState, month: string): Map<string, number> {
+  const days = new Map<string, number>()
+  for (const m of pendingOut(s)) {
+    const date = localDate(new Date(m.receivedAt))
+    if (monthOf(date) !== month) continue
+    days.set(date, (days.get(date) ?? 0) + m.amount)
+  }
+  return days
+}
+
+const totalOf = (days: Map<string, number>) => [...days.values()].reduce((sum, amount) => sum + amount, 0)
+
+export function monthTotals(s: AppState, month: string) {
+  let income = 0
+  const byId = new Map(s.txns.map((t) => [t.id, t]))
+  for (const t of s.txns) {
+    if (t.refundOf && byId.has(t.refundOf)) continue
     if (monthOf(t.date) !== month) continue
     if (t.type === 'in' && t.categoryId !== 'repay' && t.cashKind !== 'adjustment-in') income += t.amount
-    if (t.type === 'out' && t.categoryId !== 'lent' && t.cashKind !== 'withdrawal') spent += t.amount
   }
-  const unlogged = pendingMessages(s).filter((m) => m.type === 'out' && suggestDecision(s, m).kind !== 'cash' && monthOf(localDate(new Date(m.receivedAt))) === month).reduce((sum, m) => sum + m.amount, 0)
-  return { income, spent, unlogged }
+  return { income, spent: totalOf(spendingByDay(s, month)), unlogged: totalOf(unloggedByDay(s, month)) }
 }
 export function categorySpend(s: AppState, categoryId: string, month: string) {
   const purchases = s.txns.filter((t) => t.categoryId === categoryId && t.type === 'out' && monthOf(t.date) === month)

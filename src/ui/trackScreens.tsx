@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { addDays, formatDate, formatMonth, localDate, monthOf, shiftMonth, diffDays } from '../domain/dates'
+import { addDays, dayOf, formatDate, formatMonth, localDate, monthOf, shiftMonth, diffDays } from '../domain/dates'
+import { calendarDays, noSpendStreaks } from '../domain/calendar'
 import {
   addDebt, addSubscription, categorySpend, debtLeft, debtLent, deleteDebt, markAsked, monthlyCost, monthTotals, moveReminder, openDebts, paySubscription, recordRepayment,
   removeSubscription, settledDebts, skipSubscription, subscriptionStatus, toggleSubscription,
@@ -255,6 +256,11 @@ export function InsightsScreen() {
           <p className="sub" style={{ margin: '10px 0 0' }}>This month so far: <b>{formatInr(months.at(-1)?.spent ?? 0)}</b></p>
         </div>
         {unlogged > 0 && <button className="smallbatch" onClick={() => go('review')}><span style={{ flex: 1 }}><b>{formatInr(unlogged)} still unlogged,</b> so these numbers are low</span><Icon name="next" size={18} /></button>}
+        <div className="card">
+          <b>Day by day</b>
+          <p className="sub" style={{ margin: '6px 0 0' }}>A calendar shaded by daily spending, with no-spend streaks. Unlogged payments show hatched.</p>
+          <button className="btn alt" onClick={() => go('calendar')}>Open calendar</button>
+        </div>
         <div className="sec"><h3>{formatMonth(month)} by category</h3></div>
         {budgets.length ? (
           <div className="panel" style={{ padding: '6px 14px' }}>
@@ -276,5 +282,82 @@ export function InsightsScreen() {
       </div>
       <Tabs />
     </>
+  )
+}
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const weekday = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7
+
+export function CalendarScreen() {
+  const { state, go } = useStore()
+  const today = localDate()
+  const [month, setMonth] = useState(monthOf(today))
+  const [picked, setPicked] = useState<string | null>(null)
+  const days = calendarDays(state, month, today)
+  const { spent, unlogged } = monthTotals(state, month)
+  const streaks = noSpendStreaks(days, today)
+  const noSpendDays = days.filter((d) => d.noSpend).length
+  const max = Math.max(...days.map((d) => d.spent), 1)
+  const day = days.find((d) => d.date === picked)
+  const entries = day ? state.txns.filter((t) => t.date === day.date) : []
+  const move = (by: number) => {
+    setMonth(shiftMonth(month, by))
+    setPicked(null)
+  }
+  return (
+    <div className="scroll">
+      <Header title="Calendar" />
+      <div className="calnav">
+        <button className="round" onClick={() => move(-1)} aria-label="Previous month"><Icon name="back" /></button>
+        <b>{formatMonth(month)} {month.slice(0, 4)}</b>
+        <button className="round" onClick={() => move(1)} aria-label="Next month"><Icon name="next" /></button>
+      </div>
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+          <b>{formatInr(spent)} spent</b>
+          <span className="sub">{noSpendDays} no-spend day{noSpendDays === 1 ? '' : 's'}</span>
+        </div>
+        <p className="sub" style={{ margin: '6px 0 0' }}>
+          {streaks.longest > 0 ? `Longest streak ${streaks.longest} day${streaks.longest === 1 ? '' : 's'}.` : 'No no-spend days yet.'}
+          {month === monthOf(today) && streaks.current > 0 ? ` On a ${streaks.current}-day run now.` : ''}
+        </p>
+      </div>
+      <div className="cal">
+        {WEEKDAYS.map((label) => <span key={label} className="wd">{label}</span>)}
+        {Array.from({ length: days.length ? weekday(days[0]!.date) : 0 }, (_, i) => <span key={`lead${i}`} />)}
+        {days.map((d) => (
+          <button
+            key={d.date}
+            className={`cal-day${d.spent > 0 ? ' spend' : ''}${d.unlogged > 0 ? ' unlogged' : ''}${d.tracked ? '' : ' before'}${d.date > today ? ' future' : ''}${picked === d.date ? ' on' : ''}`}
+            style={{ '--k': Math.min(d.spent / max, 1) } as React.CSSProperties}
+            aria-pressed={picked === d.date}
+            aria-label={`${formatDate(d.date)}, ${d.spent > 0 ? `${formatInr(d.spent)} spent` : d.date > today ? 'no spending yet' : 'no spending'}${d.unlogged > 0 ? `, ${formatInr(d.unlogged)} unlogged` : ''}${d.tracked ? '' : ', before tracking began'}`}
+            onClick={() => setPicked(picked === d.date ? null : d.date)}
+          >
+            {dayOf(d.date)}
+            {d.noSpend && <i className="dot" />}
+          </button>
+        ))}
+      </div>
+      <div className="cal-legend">
+        <span><i className="spend" />Spent</span>
+        <span><i className="unlogged" />Not yet accounted for</span>
+        <span><i className="before" />Before tracking began</span>
+      </div>
+      {unlogged > 0 && (
+        <button className="smallbatch" onClick={() => go('review')}>
+          <span style={{ flex: 1 }}><b>{formatInr(unlogged)} still unlogged.</b> A hatched day can't count as no-spend.</span>
+          <Icon name="next" size={18} />
+        </button>
+      )}
+      <div className="sec"><h3>{day ? formatDate(day.date) : 'Tap a day'}</h3></div>
+      {day ? (
+        <>
+          {!day.tracked && <p className="sub">Before tracking began, so Kaasu did not see this day.</p>}
+          {day.unlogged > 0 && <p className="sub">{formatInr(day.unlogged)} here is still unlogged.</p>}
+          {entries.length ? <div className="panel">{entries.map((t) => <TxnRow key={t.id} txn={t} />)}</div> : <p className="empty">No entries.</p>}
+        </>
+      ) : <p className="empty">Tap a day to see what was spent.</p>}
+    </div>
   )
 }
