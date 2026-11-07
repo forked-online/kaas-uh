@@ -1,11 +1,8 @@
 import { emptyState } from '../domain/ledger'
-import type { AppState, Category } from '../domain/types'
+import { LIST_NAMES, listFromRows, META_NAMES, metaFromRows, migrateRows, MIGRATIONS, type Migration, type Row } from '../domain/schema'
+import type { AppState } from '../domain/types'
 
-export interface Row {
-  collection: string
-  id: string
-  json: string
-}
+export type { Row }
 export interface Diff {
   puts: Row[]
   deletes: { collection: string; id: string }[]
@@ -15,44 +12,51 @@ export interface Db {
   apply(diff: Diff): Promise<void>
 }
 
-const LISTS = ['txns', 'subs', 'debts', 'messages', 'categories'] as const
-const META = ['rules', 'settings'] as const
-
 export function stateToRows(s: AppState): Row[] {
   return [
-    ...LISTS.flatMap((collection) => s[collection].map((item) => ({ collection, id: item.id, json: JSON.stringify(item) }))),
-    ...META.map((id) => ({ collection: 'meta', id, json: JSON.stringify(s[id]) })),
+    ...LIST_NAMES.flatMap((collection) => s[collection].map((item) => ({ collection, id: item.id, json: JSON.stringify(item) }))),
+    ...META_NAMES.map((id) => ({ collection: 'meta', id, json: JSON.stringify(s[id]) })),
   ]
 }
 
 export function rowsToState(rows: Row[]): AppState {
   const fresh = emptyState()
-  if (rows.length === 0) return fresh
-  const list = <T>(collection: string) => rows.filter((r) => r.collection === collection).map((r) => JSON.parse(r.json) as T)
-  const meta = <T>(id: string, fallback: T): T => {
-    const row = rows.find((r) => r.collection === 'meta' && r.id === id)
-    return row ? (JSON.parse(row.json) as T) : fallback
-  }
-  const saved = list<Category>('categories')
-  const defaultIds = new Set(fresh.categories.map((c) => c.id))
+  return Object.fromEntries([
+    ...LIST_NAMES.map((name) => {
+      const saved = listFromRows(rows, name)
+      const defaults: { id: string }[] = fresh[name]
+      const defaultIds = new Set(defaults.map((x) => x.id))
+      // Defaults are only saved once edited, so a partial set must merge back over them.
+      return [name, [...defaults.map((x) => saved.find((y) => y.id === x.id) ?? x), ...saved.filter((x) => !defaultIds.has(x.id))]]
+    }),
+    ...META_NAMES.map((name) => [name, { ...fresh[name], ...metaFromRows(rows, name) }]),
+  ]) as unknown as AppState
+}
+
+const rowKey = (r: { collection: string; id: string }) => `${r.collection}/${r.id}`
+
+function diffRows(before: Row[], after: Row[]): Diff {
+  const old = new Map(before.map((r) => [rowKey(r), r.json]))
+  const kept = new Set(after.map(rowKey))
   return {
-    txns: list('txns'),
-    subs: list('subs'),
-    debts: list('debts'),
-    messages: list('messages'),
-    // Defaults are only saved once edited, so a partial set must merge back over them.
-    categories: [
-      ...fresh.categories.map((c) => saved.find((x) => x.id === c.id) ?? c),
-      ...saved.filter((c) => !defaultIds.has(c.id)),
-    ],
-    rules: meta('rules', fresh.rules),
-    settings: { ...fresh.settings, ...meta('settings', fresh.settings) },
+    puts: after.filter((r) => old.get(rowKey(r)) !== r.json),
+    deletes: before.filter((r) => !kept.has(rowKey(r))).map(({ collection, id }) => ({ collection, id })),
   }
+}
+
+/** Reads, and upgrades the stored rows if needed. Any failure before `apply` leaves them untouched. */
+export async function loadState(db: Db, migrations: readonly Migration[] = MIGRATIONS): Promise<AppState> {
+  const stored = await db.load()
+  const rows = migrateRows(stored, migrations)
+  const state = rowsToState(rows)
+  const diff = diffRows(stored, rows)
+  if (diff.puts.length > 0 || diff.deletes.length > 0) await db.apply(diff)
+  return state
 }
 
 export function diffState(prev: AppState, next: AppState): Diff {
   const diff: Diff = { puts: [], deletes: [] }
-  for (const collection of LISTS) {
+  for (const collection of LIST_NAMES) {
     if (prev[collection] === next[collection]) continue
     const before = new Map<string, unknown>(prev[collection].map((x) => [x.id, x]))
     const nextIds = new Set<string>()
@@ -62,7 +66,7 @@ export function diffState(prev: AppState, next: AppState): Diff {
     }
     for (const id of before.keys()) if (!nextIds.has(id)) diff.deletes.push({ collection, id })
   }
-  for (const id of META) {
+  for (const id of META_NAMES) {
     if (prev[id] !== next[id]) diff.puts.push({ collection: 'meta', id, json: JSON.stringify(next[id]) })
   }
   return diff

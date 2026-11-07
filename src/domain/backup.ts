@@ -1,10 +1,17 @@
 import { categoryOf } from './ledger'
+import {
+  BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
+  type BackupListName, type BackupMetaName, type Migration, type Row,
+} from './schema'
 import type { AppState, Category, Debt, Message, Subscription, Txn } from './types'
 
 export const MAX_BACKUP_BYTES = 50 * 1024 * 1024
 const KDF_ITERATIONS = 600_000
+/** v1 holds schema 1 by definition. v2 records its schema inside the encrypted data, so older ones can be migrated. */
+const FILE_VERSION = 2
+const NEWER_BACKUP = 'This backup came from a newer version. Update the app and try again.'
 
-export type BackupData = Pick<AppState, 'txns' | 'subs' | 'debts' | 'messages' | 'categories' | 'rules'>
+export type BackupData = Pick<AppState, BackupListName | BackupMetaName>
 
 const toB64 = (bytes: Uint8Array) => {
   let out = ''
@@ -19,15 +26,15 @@ async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, iterat
 }
 
 export async function createBackup(s: AppState, password: string, today: string): Promise<string> {
-  const data: BackupData = { txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories, rules: s.rules }
+  const data = { schema: schemaVersion(), ...Object.fromEntries([...BACKUP_LIST_NAMES, ...BACKUP_META_NAMES].map((name) => [name, s[name]])) }
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const key = await deriveKey(password, salt, KDF_ITERATIONS)
   const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(data)))
-  return JSON.stringify({ app: 'kaasu', v: 1, created: today, iter: KDF_ITERATIONS, salt: toB64(salt), iv: toB64(iv), data: toB64(new Uint8Array(cipher)) })
+  return JSON.stringify({ app: 'kaasu', v: FILE_VERSION, created: today, iter: KDF_ITERATIONS, salt: toB64(salt), iv: toB64(iv), data: toB64(new Uint8Array(cipher)) })
 }
 
-export async function openBackup(text: string, password: string): Promise<{ created: string; data: BackupData }> {
+export async function openBackup(text: string, password: string, migrations: readonly Migration[] = MIGRATIONS): Promise<{ created: string; data: BackupData }> {
   if (new Blob([text]).size > MAX_BACKUP_BYTES) throw new Error('This file is larger than 50 MB, so it is not a Kaasu backup.')
   let file: Record<string, unknown>
   try {
@@ -36,7 +43,8 @@ export async function openBackup(text: string, password: string): Promise<{ crea
     throw new Error('This is not a Kaasu backup file.')
   }
   if (file === null || file.app !== 'kaasu') throw new Error('This is not a Kaasu backup file.')
-  if (file.v !== 1) throw new Error('This backup came from a newer version. Update the app and try again.')
+  const version = file.v
+  if (version !== 1 && version !== FILE_VERSION) throw new Error(NEWER_BACKUP)
   const { iter, salt, iv, data, created } = file
   if (typeof iter !== 'number' || !Number.isInteger(iter) || iter < 100_000 || iter > 5_000_000 || typeof salt !== 'string' || typeof iv !== 'string' || typeof data !== 'string' || !isDate(created)) {
     throw new Error('This backup file is damaged.')
@@ -48,7 +56,47 @@ export async function openBackup(text: string, password: string): Promise<{ crea
   } catch {
     throw new Error('Wrong password, or the file is damaged.')
   }
-  return { created, data: validate(JSON.parse(new TextDecoder().decode(plain))) }
+  let payload: unknown
+  try {
+    payload = JSON.parse(new TextDecoder().decode(plain))
+  } catch {
+    throw new Error('This backup file is damaged.')
+  }
+  if (!isRecord(payload)) fail('missing records')
+  const schema = version === 1 ? 1 : payload.schema
+  if (typeof schema !== 'number' || !Number.isSafeInteger(schema) || schema < 1) fail('schema version')
+  const current = schemaVersion(migrations)
+  if (schema > current) throw new Error(NEWER_BACKUP)
+  return { created, data: validate(schema < current ? upgrade(payload, schema, migrations) : payload) }
+}
+
+function fail(what: string): never {
+  throw new Error(`This backup has invalid data: ${what}`)
+}
+
+/** Runs an older payload through the same migrations as stored rows. `validate` still checks the result. */
+function upgrade(payload: Record<string, unknown>, schema: number, migrations: readonly Migration[]): Record<string, unknown> {
+  const rows: Row[] = [versionRow(schema)]
+  for (const collection of BACKUP_LIST_NAMES) {
+    const list = payload[collection]
+    if (list === undefined && COLLECTIONS[collection].since > schema) continue
+    if (!Array.isArray(list)) fail('missing records')
+    for (const item of list as unknown[]) {
+      if (!isRecord(item) || !isId(item.id)) fail(VALIDATORS[collection].what)
+      rows.push({ collection, id: item.id, json: JSON.stringify(item) })
+    }
+  }
+  for (const id of BACKUP_META_NAMES) {
+    const value = payload[id]
+    if (value === undefined || value === null) continue
+    if (!isRecord(value)) fail(id)
+    rows.push({ collection: 'meta', id, json: JSON.stringify(value) })
+  }
+  const migrated = migrateRows(rows, migrations)
+  return Object.fromEntries([
+    ...BACKUP_LIST_NAMES.map((name) => [name, listFromRows(migrated, name)]),
+    ...BACKUP_META_NAMES.map((name) => [name, metaFromRows(migrated, name)]),
+  ])
 }
 
 const isId = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)
@@ -56,7 +104,8 @@ const isText = (x: unknown, max = 500): x is string => typeof x === 'string' && 
 const isOptionalId = (x: unknown) => x === undefined || isId(x)
 function isDate(x: unknown): x is string {
   if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return false
-  return new Date(`${x}T00:00:00Z`).toISOString().slice(0, 10) === x
+  const date = new Date(`${x}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === x
 }
 const isAmount = (x: unknown) => Number.isSafeInteger(x) && (x as number) > 0
 const isDirection = (x: unknown) => x === 'in' || x === 'out'
@@ -78,36 +127,41 @@ const validMessage = (m: Message) =>
 const validCategory = (c: Category) =>
   isId(c.id) && isText(c.name, 80) && /^#[0-9a-f]{6}$/i.test(c.color) && isDirection(c.kind) && Number.isSafeInteger(c.budget) && c.budget >= 0
 
-function validate(d: unknown): BackupData {
-  const fail = (what: string): never => {
-    throw new Error(`This backup has invalid data: ${what}`)
-  }
-  const o = d as BackupData
-  if (!o || typeof o !== 'object' || ![o.txns, o.subs, o.debts, o.messages, o.categories].every(Array.isArray)) fail('missing records')
-  const check = <T extends { id: string }>(list: T[], valid: (x: T) => boolean, what: string) => {
-    const ids = new Set<string>()
-    for (const x of list) {
-      if (!x || typeof x !== 'object' || !valid(x) || ids.has(x.id)) fail(what)
-      ids.add(x.id)
-    }
-    return ids
-  }
-  check(o.txns, validTxn, 'entry')
-  check(o.subs, validSub, 'subscription')
-  const debts = check(o.debts, validDebt, 'debt')
-  check(o.messages, validMessage, 'message')
-  check(o.categories, validCategory, 'category')
-  if (o.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
-  const rules = Object.fromEntries(Object.entries(o.rules ?? {}).filter(([k, v]) => /^[a-z0-9]{1,80}$/.test(k) && isId(v)))
-  return { txns: o.txns, subs: o.subs, debts: o.debts, messages: o.messages, categories: o.categories, rules }
+const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K][number]) => boolean } } = {
+  txns: { what: 'entry', valid: validTxn },
+  subs: { what: 'subscription', valid: validSub },
+  debts: { what: 'debt', valid: validDebt },
+  messages: { what: 'message', valid: validMessage },
+  categories: { what: 'category', valid: validCategory },
+}
+const META_READERS: { [K in BackupMetaName]: (raw: Record<string, unknown>) => AppState[K] } = {
+  rules: (raw) => Object.fromEntries(Object.entries(raw).filter(([k, v]) => /^[a-z0-9]{1,80}$/.test(k) && isId(v))) as Record<string, string>,
 }
 
-export interface MergePlan {
-  txns: Txn[]
-  subs: Subscription[]
-  debts: Debt[]
-  messages: Message[]
-  categories: Category[]
+function validate(o: Record<string, unknown>): BackupData {
+  if (!BACKUP_LIST_NAMES.every((name) => Array.isArray(o[name]))) fail('missing records')
+  const lists = o as unknown as BackupData
+  for (const name of BACKUP_LIST_NAMES) {
+    const { what, valid } = VALIDATORS[name]
+    const ids = new Set<string>()
+    for (const x of lists[name] as { id: string }[]) {
+      if (!isRecord(x) || !(valid as (x: unknown) => boolean)(x) || ids.has(x.id)) fail(what)
+      ids.add(x.id)
+    }
+  }
+  const debts = new Set(lists.debts.map((d) => d.id))
+  if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
+  return Object.fromEntries([
+    ...BACKUP_LIST_NAMES.map((name) => [name, lists[name]]),
+    ...BACKUP_META_NAMES.map((name) => {
+      const raw = o[name] ?? {}
+      if (!isRecord(raw)) fail(name)
+      return [name, META_READERS[name](raw)]
+    }),
+  ]) as unknown as BackupData
+}
+
+export type MergePlan = Pick<AppState, BackupListName> & {
   relinked: string[]
   conflicts: number
 }
@@ -122,9 +176,10 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
       return !local
     })
   }
-  const subs = fresh(s.subs, d.subs)
-  const debts = fresh(s.debts, d.debts)
-  const categories = fresh(s.categories, d.categories)
+  // Entries and messages need their own rules below. Everything else only adds what's missing.
+  const added = Object.fromEntries(
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
+  )
   const ids = new Set(s.messages.map((m) => m.id))
   const byRef = new Map(s.messages.flatMap((m) => (m.ref ? [[m.ref, m] as const] : [])))
   const byContent = new Map(s.messages.map((m) => [`${m.receivedAt}:${m.body}`, m]))
@@ -152,21 +207,19 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     if (!relinked.some((m) => m.id === local.id)) relinked.push(local)
     return [{ ...t, messageId: local.id }]
   })
-  return { txns, subs, debts, messages, categories, relinked: relinked.map((m) => m.id), conflicts }
+  return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts } as unknown as MergePlan
 }
 
 export const applyMerge = (s: AppState, p: MergePlan, d: BackupData): AppState => {
-  const hasNew = p.txns.length + p.subs.length + p.debts.length + p.messages.length + p.categories.length > 0
-  const newRules = Object.keys(d.rules).some((k) => !Object.hasOwn(s.rules, k))
-  if (!hasNew && !newRules) return s
+  const hasNew = BACKUP_LIST_NAMES.some((name) => p[name].length > 0)
+  const hasNewMeta = BACKUP_META_NAMES.some((name) => Object.keys(d[name]).some((k) => !Object.hasOwn(s[name], k)))
+  if (!hasNew && !hasNewMeta) return s
   return {
     ...s,
-    txns: [...s.txns, ...p.txns],
-    subs: [...s.subs, ...p.subs],
-    debts: [...s.debts, ...p.debts],
+    ...Object.fromEntries(BACKUP_LIST_NAMES.map((name) => [name, [...s[name], ...p[name]]])),
+    // The phone wins on any key both sides have.
+    ...Object.fromEntries(BACKUP_META_NAMES.map((name) => [name, { ...d[name], ...s[name] }])),
     messages: [...s.messages.map((m) => (p.relinked.includes(m.id) ? { ...m, status: 'logged' as const } : m)), ...p.messages],
-    categories: [...s.categories, ...p.categories],
-    rules: { ...d.rules, ...s.rules },
   }
 }
 
