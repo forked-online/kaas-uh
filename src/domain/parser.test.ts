@@ -27,7 +27,6 @@ describe('parseSms', () => {
   it.each([
     ['123456 is your OTP for a payment of Rs.2,000.', 'OTP'],
     ['Your UPI payment of Rs.300 to swiggy@axis has failed.', 'Failed'],
-    ['Your bill of Rs 500 is due on 12 Nov', 'not moved'],
     ['Hello, your parcel has arrived', 'No amount'],
     ['Your balance is Rs 500', 'No credit or debit'],
     ['Rs 0 debited from a/c 1234', 'No amount'],
@@ -35,6 +34,10 @@ describe('parseSms', () => {
     const parsed = parseSms(raw)
     expect(parsed.kind).toBe('skipped')
     if (parsed.kind === 'skipped') expect(parsed.reason).toContain(reason)
+  })
+
+  it('recognises a bill with a yearless due date relative to the received date', () => {
+    expect(parseSms('Your bill of Rs 500 is due on 12 Nov', new Date('2026-11-07T09:00:00').getTime())).toMatchObject({ kind: 'bill', amount: 500, dueDate: '2026-11-12' })
   })
 
   it('falls back when no payee can be read', () => {

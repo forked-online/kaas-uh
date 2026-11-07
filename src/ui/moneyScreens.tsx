@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { addCycle, formatDate, formatMonth, localDate, monthOf } from '../domain/dates'
+import { billCandidates, setBillStatus } from '../domain/bills'
 import { LONG_QUEUE, smsStatus } from '../domain/intake'
 import {
   addCashTxn, addManualTxn, cashBalance, categoryOf, debtLeft, deleteTxn, ignoreMessage, linkRefund, logBatch, logMessage, monthTotals, openDebts, pendingMessages, refundCandidates, suggestDecision, updateTxn,
@@ -83,6 +84,7 @@ export function HomeScreen() {
           <div className="legend"><div><b>{formatInr(income)}</b>Income</div><div><b>{formatInr(spent)}</b>Spent</div><div><b>{formatInr(unlogged)}</b>Unlogged</div></div>
         </div>
         <div className="card"><b>Cash balance: {cash < 0 ? '−' : ''}{formatInr(Math.abs(cash))}</b><p className="sub">{cash > 0 && lastCash && lastCash <= addDays(today, -30) ? 'What did this cash buy? Add spending or an adjustment.' : 'Add cash spending or an adjustment with Add entry.'}</p><button className="btn alt" onClick={() => go('add')}>Add entry</button></div>
+        <button className="alert off" onClick={() => go('bills')}><span className="m"><b>{state.bills.some((b) => b.status === 'pending-confirm') ? 'Confirm a bill sender' : 'Bills'}</b><span>Review due dates and payment reminders</span></span><Icon name="next" /></button>
         {status === 'off' && (
           <button className="alert off" onClick={() => go('settings')}><span className="m"><b>SMS tracking is off</b><span>Forgotten payments will be missed</span></span><Icon name="next" /></button>
         )}
@@ -151,6 +153,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const [remember, setRemember] = useState(false)
   const [note, setNote] = useState('')
   const [refundPurchaseId, setRefundPurchaseId] = useState<string | null>(null)
+  const [billId, setBillId] = useState<string | null>(null)
   const [debtId, setDebtId] = useState<string | null>('debtId' in suggestion ? suggestion.debtId : null)
   const [person, setPerson] = useState('')
   const [askOn, setAskOn] = useState(addDays(localDate(), 14))
@@ -158,6 +161,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const picked = state.debts.find((d) => d.id === debtId)
   const small = pendingMessages(state).filter((x) => x.type === 'out' && x.amount <= SMALL_PAYMENT && suggestDecision(state, x).kind !== 'cash').length
   const refundSuggestions = purpose === 'income' && categoryId === 'refund' ? refundCandidates(state, { id: '', type: 'in', amount: m.amount, categoryId: 'refund', payee: name, note: '', date: localDate(new Date(m.receivedAt)), source: 'sms' }) : []
+  const bills = billCandidates(state, m)
 
   const options: [Purpose, string][] = isOut
     ? [['expense', 'Expense'], ['cash', 'Move to cash'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
@@ -192,6 +196,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
         <div className="sms"><small>{m.from}, {messageTime(m)}</small>{m.body}</div>
         <div className={`bigamt ${isOut ? 'out' : 'in'}`}>{isOut ? '−' : '+'}{formatInr(m.amount)}</div>
         <div className="sub">{isOut ? 'to' : 'from'} <b>{name}</b>{m.account ? `, account ${m.account}` : ''}</div>
+        {bills.length > 0 && <><label className="f">Mark a matching bill paid when logging?</label><div className="chips">{bills.map((b) => <button key={b.id} className={`chip ${billId === b.id ? 'on' : ''}`} onClick={() => setBillId(billId === b.id ? null : b.id)}>{b.sender}, {b.dueDate ? formatDate(b.dueDate) : 'no date'}, {formatInr(b.amount)}</button>)}</div></>}
         <label className="f">This was</label>
         <Segment value={purpose} options={options} onChange={setPurpose} />
         {purpose === 'cash' && <div className="hint">This adds to cash and does not count as spending.</div>}
@@ -232,7 +237,8 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
         <button className="btn" disabled={!ready} onClick={() => { if (ready) finish((s) => {
           const logged = logMessage(s, m.id, ready)
           const refund = logged.txns.find((t) => t.messageId === m.id)
-          return ready.kind === 'income' && ready.categoryId === 'refund' && refundPurchaseId && refund ? linkRefund(logged, refund.id, refundPurchaseId) : logged
+          const linked = ready.kind === 'income' && ready.categoryId === 'refund' && refundPurchaseId && refund ? linkRefund(logged, refund.id, refundPurchaseId) : logged
+          return billId && billCandidates(linked, m).some((b) => b.id === billId) ? setBillStatus(linked, billId, 'paid', Date.now()) : linked
         }, `${formatInr(m.amount)} logged`) }}>Log {formatInr(m.amount)}</button>
         <div className="acts">
           <button onClick={() => { if (position + 1 >= total) { tab('home'); toast('Still waiting. They stay on Home.') } else onLater() }}>Ask me later</button>

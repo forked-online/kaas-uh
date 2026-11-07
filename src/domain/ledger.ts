@@ -1,6 +1,7 @@
 import { addCycle, dayOf, diffDays, localDate, monthOf } from './dates'
 import { cashWithdrawal, parseSms, prettyPayee } from './parser'
 import { isPersonalNumber } from './senders'
+import { ingestBill } from './bills'
 import type {
   AppState, Category, Cycle, Debt, Decision, Direction, InboxMessage, Message, Subscription, Suggestion, Txn,
 } from './types'
@@ -23,12 +24,12 @@ const DEFAULT_CATEGORIES: Category[] = [
 const CUSTOM_COLORS = ['#7fb3ff', '#d6a4ff', '#ffb3c7', '#9fe870', '#ffd27f', '#7fe0e0']
 
 export const emptyState = (): AppState => ({
-  txns: [], subs: [], debts: [], messages: [], payeeAliases: [],
+  txns: [], subs: [], debts: [], messages: [], payeeAliases: [], bills: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   rules: {},
   settings: {
     lastScanMs: 0, lastScanSkipped: 0, lastBackupDate: null, onboarded: false, smsEnabled: false,
-    smsStartMs: null, smsPaused: false, smsSkipBeforeMs: null, approvedSenders: [], declinedSenders: [], pendingSenders: [], sendersCutOff: false, forgottenSmsIds: [], scanLog: [],
+    smsStartMs: null, smsPaused: false, smsSkipBeforeMs: null, approvedSenders: [], declinedSenders: [], pendingSenders: [], sendersCutOff: false, forgottenSmsIds: [], scanLog: [], billTrustedSenders: [], billDeclinedSenders: [],
   },
 })
 
@@ -52,12 +53,13 @@ export const nextScanSince = (since: number, lastDate: number) => Math.max(lastD
 
 export function ingestInbox(s: AppState, inbox: InboxMessage[], now: number) {
   const messages = [...s.messages]
+  let bills = s.bills
   let added = 0
   let skipped = 0
   const forgotten = new Set(s.settings.forgottenSmsIds)
   for (const item of [...inbox].sort((a, b) => a.date - b.date)) {
     if (forgotten.has(item.id) || messages.some((m) => m.nativeId === item.id)) continue
-    const parsed = isPersonalNumber(item.address) ? null : parseSms(item.body)
+    const parsed = isPersonalNumber(item.address) ? null : parseSms(item.body, item.date)
     if (!parsed || parsed.kind === 'skipped') {
       skipped++
       continue
@@ -65,6 +67,10 @@ export function ingestInbox(s: AppState, inbox: InboxMessage[], now: number) {
     const amount = Math.round(parsed.amount * 100)
     if (!Number.isSafeInteger(amount) || amount > MAX_AMOUNT) {
       skipped++
+      continue
+    }
+    if (parsed.kind === 'bill') {
+      bills = ingestBill({ ...s, bills }, item, parsed, amount)
       continue
     }
     const duplicate = messages.some((m) =>
@@ -80,7 +86,7 @@ export function ingestInbox(s: AppState, inbox: InboxMessage[], now: number) {
     if (!duplicate) added++
   }
   return {
-    state: { ...s, messages, settings: { ...s.settings, lastScanMs: now, lastScanSkipped: skipped } },
+    state: { ...s, messages, bills, settings: { ...s.settings, lastScanMs: now, lastScanSkipped: skipped } },
     added, skipped,
   }
 }

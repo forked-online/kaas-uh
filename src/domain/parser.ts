@@ -1,5 +1,6 @@
 export type ParsedSms =
   | { kind: 'skipped'; reason: string }
+  | { kind: 'bill'; amount: number; dueDate: string | null; account: string | null }
   | {
       kind: 'transaction'
       amount: number
@@ -12,6 +13,26 @@ export type ParsedSms =
 const MAX_SMS_LENGTH = 2000
 const skipped = (reason: string): ParsedSms => ({ kind: 'skipped', reason })
 
+function dueDate(raw: string, receivedAt?: number): string | null {
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+  const part = raw.match(/\b(?:due\s*(?:on|date)?|pay(?:ment)?\s+by|on)\s*[:\-]?\s*((?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/ ](?:\d{1,2}|[a-z]{3,9})[-/ ]\d{2,4}|[a-z]{3,9}\s+\d{1,2},?\s+\d{2,4}|\d{1,2}[- ](?:[a-z]{3,9})|[a-z]{3,9}\s+\d{1,2}))\b/i)?.[1]
+  if (!part) return null
+  const tokens = part.replace(/,/g, '').split(/[-/\s]+/)
+  const [a = '', b = '', c = ''] = tokens
+  const monthNumber = (s: string) => /^\d+$/.test(s) ? Number(s) : months.indexOf(s.slice(0, 3).toLowerCase()) + 1
+  const yearFirst = a.length === 4
+  const monthFirst = /^[a-z]/i.test(a)
+  const reference = receivedAt === undefined ? null : new Date(receivedAt)
+  let year = c ? Number(yearFirst ? a : c) + (!yearFirst && c.length === 2 ? 2000 : 0) : reference && Number.isFinite(reference.getTime()) ? reference.getFullYear() : 0
+  const month = monthNumber(yearFirst ? b : monthFirst ? a : b)
+  const day = Number(yearFirst ? c : monthFirst ? b : a)
+  if (!c && reference && year >= 2000 && Date.UTC(year, month - 1, day) < Date.UTC(reference.getFullYear(), reference.getMonth(), reference.getDate()) - 60 * 86400000) year++
+  if (year < 2000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 /** Prefer missing a withdrawal over silently treating another payment as cash. */
 export function cashWithdrawal(input: string): boolean {
   const raw = input.slice(0, MAX_SMS_LENGTH)
@@ -22,17 +43,25 @@ export function cashWithdrawal(input: string): boolean {
     !/\b(upi|vpa|neft|imps|nach|emi|sip|mandate|wallet|pos|purchase|spent)\b/i.test(raw)
 }
 
-export function parseSms(input: string): ParsedSms {
+export function parseSms(input: string, receivedAt?: number): ParsedSms {
   const raw = input.slice(0, MAX_SMS_LENGTH)
   if (/\botp\b|one.?time pass|verification code/i.test(raw)) return skipped('OTP, money has not moved')
   if (/\b(failed|declined|unsuccessful|could not|not processed)\b/i.test(raw)) return skipped('Failed payment')
-  if (/will be debited|collect request|has requested|payment due|due on|pre-?approved|\boffer\b/i.test(raw)) {
+  if (/will be debited|collect request|has requested|pre-?approved|\boffer\b/i.test(raw)) {
     return skipped('Request, bill or promo. Money has not moved')
   }
 
-  const amountText = raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
+  const completed = /\b(debited|sent|spent|paid|withdrawn|purchase|credited|received|refunded|reversed|deposited)\b/i.test(raw)
+  const isBill = /\b(payment due|due on|due date|bill of|total due|min(?:imum)? due)\b/i.test(raw)
+  const total = isBill && !completed ? raw.match(/\btotal\s+due\s*[:\-]?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1] ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)\s+total\s+due\b/i)?.[1] : undefined
+  const amountText = total ?? raw.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
   const amount = amountText ? Number.parseFloat(amountText.replace(/,/g, '')) : 0
   if (!(amount > 0)) return skipped('No amount found')
+
+  if (isBill && !completed) return {
+    kind: 'bill', amount, dueDate: dueDate(raw, receivedAt),
+    account: raw.match(/(?:a\/c|acct|account|card)\s*(?:no\.?\s*)?[x*.]*(\d{3,4})/i)?.[1] ?? null,
+  }
 
   const creditAt = raw.search(/\b(credited|received|refund(ed)?|reversed|reversal|deposited)\b/i)
   let debitAt = raw.search(/\b(debited|sent|spent|paid|withdrawn|purchase)\b/i)

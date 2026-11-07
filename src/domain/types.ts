@@ -71,6 +71,18 @@ export interface Message {
   payee: string
 }
 
+export interface Bill {
+  id: string
+  nativeId: string
+  sender: string
+  amount: number
+  dueDate: string | null
+  account: string | null
+  status: 'pending-confirm' | 'active' | 'paid' | 'dismissed'
+  receivedAt: number
+  updatedAt: number
+}
+
 export interface Settings {
   lastScanMs: number
   lastScanSkipped: number
@@ -93,6 +105,8 @@ export interface Settings {
   sendersCutOff: boolean
   forgottenSmsIds: string[]
   scanLog: ScanLogEntry[]
+  billTrustedSenders: string[]
+  billDeclinedSenders: string[]
 }
 
 /** Counts only, so it can never hold skipped text or anything about senders that aren't approved. */
@@ -104,6 +118,7 @@ export interface ScanLogEntry {
 }
 
 export interface AppState {
+  bills: Bill[]
   payeeAliases: PayeeAlias[]
   txns: Txn[]
   subs: Subscription[]

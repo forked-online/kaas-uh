@@ -10,7 +10,7 @@
 ## Product behavior being tested
 
 - On open, scan new SMS and queue each unlogged debit or credit for the user to explain.
-- Skip OTPs, failed payments, bills and promos. Remove duplicates by UPI reference.
+- Skip OTPs, failed payments and promos. Candidate bills are separate from payments and require sender confirmation. Remove duplicate payments by UPI reference.
 - Debts have an "ask on" reminder date, with no due date. The user picks the next date after asking.
 - Money lent or repaid is excluded from spending and income.
 
@@ -39,6 +39,7 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 
 ## Ledger
 
+- 2026-11-07: PR 6 bills implemented locally: schema 5, backup and V1 migration, invented SMS parsing, sender confirmation, separate bills, payment suggestions and reminders. Typecheck and 497 tests pass; browser exercised consent preview, confirmation and mark-paid using an invented message. Real bill formats, Android reminders/SQLite and Sonnet review remain unverified; #1 stays open.
 - 2026-11-07: PR 5 payee pages work in progress: schema 4 aliases, history and rule shortcut implemented with invented tests; typecheck and 461 tests passed. Entry detail to payee page was exercised in the browser, but merge/unmerge and rule UI, phone, SQLite migration and Sonnet review remain unverified. The page only opens via entry detail, cannot merge two existing alias groups, and lifetime sums need safe-integer overflow handling; issue #4 remains open.
 - 2026-11-07: First prototype built and published. Core flows driven in a browser with no page errors.
 - 2026-11-07: Full app built. Sonnet subagents reviewed Epic 2, Epics 3-5, and Epic 6 with the fixes. `scripts/e2e-device.mjs` drives the APK on an emulator.
