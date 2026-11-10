@@ -100,6 +100,8 @@ Epics E0 to E12 have no issues yet.
 
 ### E5 Events and Friends
 
+Extended on 2026-11-08 with saved people and groups of events. The confirmed plan is `EVENTS-GROUPS-PLAN.md`, and it wins where the two differ.
+
 Requested by the user on 2026-11-07. Headline feature.
 
 - **Experience:**

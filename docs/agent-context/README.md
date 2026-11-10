@@ -14,6 +14,8 @@ Offline Android budget tracker built with React and Capacitor. V1 is built and t
 - `STATUS.md`: state, decisions and ledger
 - `KNOWN-GAPS.md`: V1 limits and unverified points
 - `PLAN.md`: V1 milestones, all built
+- `MIGRATION-SAFETY-PLAN.md`: PR 0 before People: copy before change, update report, import contradictions. Decided, awaiting go-ahead
+- `EVENTS-GROUPS-PLAN.md`: people, groups and events plan, confirmed, awaiting go-ahead for PR 1
 - `ISSUES-STACK-PLAN.md`: stacked PR plan for E12 part 1 and issues #1 to #9, in progress
 - `blockers/github-push-denied.md`: an earlier push denial, and what to do if it returns
 - `V2-PLAN.md`: V2 epics, E0 to E12
