@@ -36,7 +36,10 @@ const v1State = () => ({
 })
 const v1Payload = () => ({ txns: [V1_TXN], subs: [V1_SUB], debts: [V1_DEBT], messages: [V1_MESSAGE], categories: [V1_CATEGORY], rules: V1_RULES })
 const migratedTxn = { ...V1_TXN, refundOf: null, cashKind: null }
-const migratedState = () => ({ ...v1State(), txns: [migratedTxn] })
+// Schema 7 gives each debt a person. Only `personId` is added to the debt.
+const migratedDebt = { ...V1_DEBT, personId: 'person-1' }
+const migratedPerson = { id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null }
+const migratedState = () => ({ ...v1State(), txns: [migratedTxn], debts: [migratedDebt], people: [migratedPerson] })
 
 const dbWith = (rows: Row[]) => {
   const db = new MemoryDb()
@@ -79,6 +82,8 @@ const everything = () => ({
   payeeAliases: [{ id: 'alias-1', name: 'Invented Tea Stall', alias: 'Invented Tea' }],
   bills: [{ id: 'bill-1', nativeId: '102', sender: 'FAKEBK', amount: 12500, dueDate: '2026-02-01', account: '0000', status: 'active', receivedAt: 1768435200000, updatedAt: 1768435200000 }],
   subDismissals: [{ id: 'dismiss-1', key: 'inventedmusic', name: 'Invented Music', amount: 19900, cycle: 'Monthly', dismissedAt: '2026-01-20' }],
+  debts: [{ ...V1_DEBT, personId: 'person-1' }],
+  people: [{ id: 'person-1', name: 'Invented Friend', phone: '+00 1234', archivedAt: null }],
 }) as AppState
 
 describe('one definition covers every collection', () => {
@@ -128,10 +133,10 @@ describe('one definition covers every collection', () => {
   })
 
   it('merge notices a new item in every backed-up list on its own', () => {
-    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals } as unknown as Parameters<typeof mergePlan>[1]
+    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals, people: everything().people } as unknown as Parameters<typeof mergePlan>[1]
     const blank: AppState = { ...emptyState(), categories: [] }
     for (const name of BACKUP_LIST_NAMES) {
-      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], rules: {}, [name]: data[name] } as typeof data
+      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], rules: {}, [name]: data[name] } as typeof data
       expect(applyMerge(blank, mergePlan(blank, only), only)[name], name).toEqual(data[name])
     }
   })
@@ -150,8 +155,8 @@ describe('loading stored rows', () => {
     const db = dbWith(v1Rows())
     const { spy, applied } = spied(db)
     expect(await loadState(spy)).toEqual(migratedState())
-    expect(applied).toEqual([{ puts: [row('txns', migratedTxn), stamp(schemaVersion())], deletes: [] }])
-    expect([...db.rows.values()]).toEqual([row('txns', migratedTxn), ...v1Rows().slice(1), stamp(schemaVersion())])
+    expect(applied).toEqual([{ puts: [row('txns', migratedTxn), row('debts', migratedDebt), row('people', migratedPerson), stamp(schemaVersion())], deletes: [] }])
+    expect([...db.rows.values()]).toEqual([row('txns', migratedTxn), row('subs', V1_SUB), row('debts', migratedDebt), ...v1Rows().slice(3), row('people', migratedPerson), stamp(schemaVersion())])
   })
 
   it('loads a schema 5 database with the new suggestion list empty', async () => {
@@ -308,7 +313,7 @@ describe('backup versions', () => {
   it('opens a V1 backup file with no data loss', async () => {
     const opened = await openBackup(await v1File(), PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], payeeAliases: [], bills: [], subDismissals: [] })
+    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], debts: [migratedDebt], payeeAliases: [], bills: [], subDismissals: [], people: [migratedPerson] })
   })
 
   it('starts the subscription suggestion list empty for a V1 or schema 5 backup', async () => {
@@ -421,5 +426,99 @@ describe('backup versions', () => {
     const { data } = await openBackup(await encrypt(payload, { v: 1 }), PW)
     expect(Object.keys(data).sort()).toEqual([...BACKUP_LIST_NAMES, ...BACKUP_META_NAMES].sort())
     expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
+  })
+})
+
+describe('people and the debt link (schema 7)', () => {
+  const debt = (id: string, person: unknown, extra: Record<string, unknown> = {}) => ({ ...V1_DEBT, id, person, ...extra })
+  const debtRows = (...debts: { id: string }[]) => debts.map((d) => row('debts', d))
+  const loadedPeople = async (rows: Row[]) => {
+    const s = await loadState(dbWith(rows))
+    return { s, name: (debtId: string) => s.people.find((p) => p.id === s.debts.find((d) => d.id === debtId)?.personId)?.name }
+  }
+
+  it('gives every debt in a V1 database a person, and changes nothing else about it', async () => {
+    const debts = [debt('d-1', 'Invented Friend'), debt('d-2', '  invented friend '), debt('d-3', 'Arun Invented'), debt('d-4', 'Arun Invented Kumar'), debt('d-5', 'INVENTED FRIEND')]
+    const { s } = await loadedPeople([...v1Rows().filter((r) => r.collection !== 'debts'), ...debtRows(...debts)])
+    expect(s.people).toEqual([
+      { id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null },
+      { id: 'person-2', name: 'Arun Invented', phone: null, archivedAt: null },
+      { id: 'person-3', name: 'Arun Invented Kumar', phone: null, archivedAt: null },
+    ])
+    expect(s.debts).toEqual(debts.map((d, i) => ({ ...d, personId: ['person-1', 'person-1', 'person-2', 'person-3', 'person-1'][i] })))
+  })
+
+  it('does the same from a schema 6 database, and keeps a copy first', async () => {
+    const db = dbWith([...v1Rows().filter((r) => r.collection !== 'debts'), ...debtRows(debt('d-1', 'Invented Friend'), debt('d-2', 'invented friend')), stamp(6)])
+    const reports: unknown[] = []
+    const s = await loadState(db, undefined, undefined, { snapshots: db, now: () => 5, onUpgraded: (r) => reports.push(r) })
+    expect(s.debts.map((d) => d.personId)).toEqual(['person-1', 'person-1'])
+    expect([...db.saved.values()].map((x) => x.info)).toEqual([expect.objectContaining({ reason: 'upgrade', schema: 6 })])
+    expect(reports).toEqual([{ from: 6, to: schemaVersion(), at: 5, changed: { debts: 2, people: 1 } }])
+  })
+
+  it('names a debt with no name "Someone", and keeps long names within the limit', async () => {
+    const { s, name } = await loadedPeople(debtRows(debt('d-1', '  '), debt('d-2', 'x'.repeat(120)), debt('d-3', 7)))
+    expect(name('d-1')).toBe('Someone')
+    expect(name('d-3')).toBe('Someone')
+    expect(name('d-2')).toBe('x'.repeat(80))
+    expect(s.debts.map((d) => d.person)).toEqual(['  ', 'x'.repeat(120), 7])
+  })
+
+  it('leaves debts past the people limit unlinked rather than failing', async () => {
+    const { s } = await loadedPeople(debtRows(...Array.from({ length: 502 }, (_, i) => debt(`d-${i}`, `Invented ${i}`))))
+    expect(s.people).toHaveLength(500)
+    expect(s.debts.filter((d) => d.personId === null).map((d) => d.id)).toEqual(['d-500', 'd-501'])
+  })
+
+  it('opens a V1 backup file with a person for its debt', async () => {
+    const { data } = await openBackup(await v1File({ ...v1Payload(), debts: [V1_DEBT, debt('d-2', 'invented FRIEND ')] }), PW)
+    expect(data.people).toEqual([{ id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null }])
+    expect(data.debts.map((d) => d.personId)).toEqual(['person-1', 'person-1'])
+  })
+
+  const PERSON = { id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null }
+  const current = (patch: Record<string, unknown>) => v2File({ ...everything(), schema: schemaVersion(), ...patch })
+  it.each([
+    ['too many people', { people: Array.from({ length: 501 }, (_, i) => ({ ...PERSON, id: `p-${i}` })) }],
+    ['a blank name', { people: [{ ...PERSON, name: '  ' }] }],
+    ['an untrimmed name', { people: [{ ...PERSON, name: ' Invented Friend' }] }],
+    ['a long name', { people: [{ ...PERSON, name: 'x'.repeat(81) }] }],
+    ['a bad phone', { people: [{ ...PERSON, phone: 'call me' }] }],
+    ['a bad archive date', { people: [{ ...PERSON, archivedAt: '2026-13-01' }] }],
+    ['a repeated person id', { people: [PERSON, PERSON] }],
+    ['a debt pointing at nobody', { debts: [{ ...V1_DEBT, personId: 'person-9' }] }],
+    ['a people list that is not a list', { people: { length: 1 } }],
+  ])('rejects a backup with %s', async (_name, patch) => {
+    await expect(openBackup(await current(patch), PW)).rejects.toThrow('invalid data')
+  })
+
+  it('accepts a debt with no person', async () => {
+    const { data } = await openBackup(await current({ debts: [{ ...V1_DEBT, personId: null }] }), PW)
+    expect(data.debts[0]?.personId).toBeNull()
+  })
+
+  it('merges people by id with the phone winning, and respects the limit', () => {
+    const mine: AppState = { ...emptyState(), people: [{ ...PERSON, phone: '+00 1111' }] }
+    const theirs = { ...everything(), people: [PERSON, { ...PERSON, id: 'person-2', name: 'Invented Other' }] }
+    const plan = mergePlan(mine, theirs)
+    expect(plan.people.map((p) => p.id)).toEqual(['person-2'])
+    expect(plan.differences.map((x) => x.key)).toContain('people/person-1')
+    expect(applyMerge(mine, plan, theirs).people[0]?.phone).toBe('+00 1111')
+    const full: AppState = { ...emptyState(), people: Array.from({ length: 500 }, (_, i) => ({ ...PERSON, id: `p-${i}` })) }
+    const capped = mergePlan(full, theirs)
+    expect(capped.people).toEqual([])
+    expect(capped.skipped.filter((x) => x.collection === 'people').map((x) => x.reason)).toEqual(['Too many people', 'Too many people'])
+  })
+
+  it('keeps a debt whose person was left out, without its person link, and says so', async () => {
+    const full: AppState = { ...emptyState(), people: Array.from({ length: 500 }, (_, i) => ({ ...PERSON, id: `p-${i}` })) }
+    const theirs = everything()
+    const plan = mergePlan(full, theirs)
+    expect(plan.debts).toEqual([{ ...theirs.debts[0], personId: null }])
+    expect(plan.skipped.some((x) => x.collection === 'debts' && x.reason.includes('person'))).toBe(true)
+    const merged = applyMerge(full, plan, theirs)
+    expect(merged.txns.map((t) => t.id)).toEqual(theirs.txns.map((t) => t.id))
+    await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
   })
 })

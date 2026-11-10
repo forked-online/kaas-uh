@@ -58,9 +58,19 @@ export interface DebtEvent {
   txnId?: string
 }
 
+/** Someone the user lends to. Never the user, who is always 'me'. */
+export interface Person {
+  id: string
+  name: string
+  phone: string | null
+  archivedAt: string | null
+}
+
+/** `person` mirrors the linked person's name, so older code and matching keep working. */
 export interface Debt {
   id: string
   person: string
+  personId: string | null
   match: string
   note: string
   nextAsk: string
@@ -146,6 +156,7 @@ export interface AppState {
   subs: Subscription[]
   subDismissals: SubscriptionDismissal[]
   debts: Debt[]
+  people: Person[]
   messages: Message[]
   categories: Category[]
   rules: Record<string, string>
@@ -174,7 +185,7 @@ export type Decision =
   | { kind: 'cash'; note: string }
   | { kind: 'expense' | 'income'; categoryId: string; note: string; remember: boolean }
   | { kind: 'subscription'; subscriptionId: string; note: string }
-  | { kind: 'lent'; debtId: string | null; person: string; askOn: string; note: string }
+  | { kind: 'lent'; debtId: string | null; person: string; personId?: string | null; askOn: string; note: string }
   | { kind: 'repaid'; debtId: string; note: string }
 
 export type Suggestion =

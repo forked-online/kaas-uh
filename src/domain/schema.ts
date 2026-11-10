@@ -25,6 +25,7 @@ export const COLLECTIONS = {
   subs: { kind: 'list', backup: true, since: 1 },
   subDismissals: { kind: 'list', backup: true, since: 6 },
   debts: { kind: 'list', backup: true, since: 1 },
+  people: { kind: 'list', backup: true, since: 7 },
   messages: { kind: 'list', backup: true, since: 1 },
   categories: { kind: 'list', backup: true, since: 1 },
   rules: { kind: 'meta', backup: true, since: 1 },
@@ -58,7 +59,29 @@ export const MIGRATIONS: readonly Migration[] = [(rows) => rows.map((r) => {
   if (r.collection !== 'txns') return r
   const value = parseRow(r)
   return { ...r, json: JSON.stringify({ ...value, cashKind: null }) }
-}), (rows) => rows, (rows) => rows, (rows) => rows]
+}), (rows) => rows, (rows) => rows, (rows) => rows, linkDebtsToPeople]
+/**
+ * Schema 7: one person per distinct debt name, matched trimmed and case-insensitively, keeping the first spelling seen.
+ * Only `personId` is added to a debt. Values are frozen here, so later changes to the people limits can't change this step.
+ */
+function linkDebtsToPeople(rows: Row[]): Row[] {
+  const ids = new Map<string, string>()
+  const people: Row[] = []
+  const linked = rows.map((r) => {
+    if (r.collection !== 'debts') return r
+    const value = parseRow(r)
+    const name = (typeof value.person === 'string' ? value.person.trim() : '').slice(0, 80).trim() || 'Someone'
+    const key = name.toLowerCase()
+    let personId = ids.get(key) ?? null
+    if (!personId && people.length < 500) {
+      personId = `person-${people.length + 1}`
+      ids.set(key, personId)
+      people.push({ collection: 'people', id: personId, json: JSON.stringify({ id: personId, name, phone: null, archivedAt: null }) })
+    }
+    return { ...r, json: JSON.stringify({ ...value, personId }) }
+  })
+  return [...linked, ...people]
+}
 export const schemaVersion = (migrations: readonly Migration[] = MIGRATIONS) => migrations.length + 1
 
 /** V1 stored no version, so a database without this row is schema 1. */
