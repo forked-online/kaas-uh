@@ -84,6 +84,8 @@ const everything = () => ({
   subDismissals: [{ id: 'dismiss-1', key: 'inventedmusic', name: 'Invented Music', amount: 19900, cycle: 'Monthly', dismissedAt: '2026-01-20' }],
   debts: [{ ...V1_DEBT, personId: 'person-1' }],
   people: [{ id: 'person-1', name: 'Invented Friend', phone: '+00 1234', archivedAt: null }],
+  groups: [{ id: 'group-1', name: 'Invented Diwali', memberIds: ['person-1'], archivedAt: null }],
+  events: [{ id: 'event-1', groupId: 'group-1', name: 'Invented Dinner', memberIds: ['person-1'], startDate: '2026-01-10', endDate: '2026-01-12', budget: 500000, simplify: true, archivedAt: null }],
 }) as AppState
 
 describe('one definition covers every collection', () => {
@@ -133,10 +135,12 @@ describe('one definition covers every collection', () => {
   })
 
   it('merge notices a new item in every backed-up list on its own', () => {
-    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals, people: everything().people } as unknown as Parameters<typeof mergePlan>[1]
+    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals, people: everything().people,
+      // On its own, a group or event can't keep links to people or a group the single list leaves out.
+      groups: everything().groups.map((g) => ({ ...g, memberIds: [] })), events: everything().events.map((e) => ({ ...e, groupId: null, memberIds: [] })) } as unknown as Parameters<typeof mergePlan>[1]
     const blank: AppState = { ...emptyState(), categories: [] }
     for (const name of BACKUP_LIST_NAMES) {
-      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], rules: {}, [name]: data[name] } as typeof data
+      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], groups: [], events: [], rules: {}, [name]: data[name] } as typeof data
       expect(applyMerge(blank, mergePlan(blank, only), only)[name], name).toEqual(data[name])
     }
   })
@@ -313,7 +317,7 @@ describe('backup versions', () => {
   it('opens a V1 backup file with no data loss', async () => {
     const opened = await openBackup(await v1File(), PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], debts: [migratedDebt], payeeAliases: [], bills: [], subDismissals: [], people: [migratedPerson] })
+    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], debts: [migratedDebt], payeeAliases: [], bills: [], subDismissals: [], people: [migratedPerson], groups: [], events: [] })
   })
 
   it('starts the subscription suggestion list empty for a V1 or schema 5 backup', async () => {
@@ -519,6 +523,122 @@ describe('people and the debt link (schema 7)', () => {
     expect(plan.skipped.some((x) => x.collection === 'debts' && x.reason.includes('person'))).toBe(true)
     const merged = applyMerge(full, plan, theirs)
     expect(merged.txns.map((t) => t.id)).toEqual(theirs.txns.map((t) => t.id))
+    await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
+  })
+})
+
+describe('groups and events (schema 8)', () => {
+  const PERSON = { id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null }
+  const GROUP = { id: 'group-1', name: 'Invented Diwali', memberIds: ['person-1'], archivedAt: null }
+  const EVENT = { id: 'event-1', groupId: 'group-1', name: 'Invented Dinner', memberIds: ['person-1'], startDate: null, endDate: null, budget: null, simplify: true, archivedAt: null }
+  const schema7Rows = () => [...v1Rows().filter((r) => r.collection !== 'debts'), row('debts', migratedDebt), row('txns', migratedTxn), row('people', migratedPerson), stamp(7)]
+
+  it('loads a schema 7 database with everything kept and nothing added', async () => {
+    const db = dbWith(schema7Rows())
+    const { spy, applied } = spied(db)
+    const reports: unknown[] = []
+    const s = await loadState(spy, undefined, undefined, { snapshots: db, now: () => 5, onUpgraded: (r) => reports.push(r) })
+    expect(s).toEqual(migratedState())
+    expect(s.groups).toEqual([])
+    expect(s.events).toEqual([])
+    expect(applied).toEqual([{ puts: [stamp(schemaVersion())], deletes: [] }])
+    expect(reports).toEqual([{ from: 7, to: schemaVersion(), at: 5, changed: {} }])
+  })
+
+  it('opens a schema 7 backup file with empty groups and events', async () => {
+    const { groups: _g, events: _e, ...old } = everything()
+    const { data } = await openBackup(await v2File({ ...old, schema: 7 }), PW)
+    expect(data.groups).toEqual([])
+    expect(data.events).toEqual([])
+    expect(data.people).toEqual(everything().people)
+  })
+
+  it('opens a V1 backup file with empty groups and events', async () => {
+    const { data } = await openBackup(await v1File(), PW)
+    expect([data.groups, data.events]).toEqual([[], []])
+  })
+
+  it('round-trips groups and events through a backup', async () => {
+    const s = everything()
+    const { data } = await openBackup(await createBackup(s, PW, TODAY), PW)
+    expect([data.groups, data.events]).toEqual([s.groups, s.events])
+  })
+
+  const current = (patch: Record<string, unknown>) => v2File({ ...everything(), schema: schemaVersion(), ...patch })
+  const people = (n: number) => Array.from({ length: n }, (_, i) => ({ ...PERSON, id: `p-${i}` }))
+  it.each([
+    ['too many groups', { groups: Array.from({ length: 201 }, (_, i) => ({ ...GROUP, id: `g-${i}` })), events: [] }],
+    ['too many events', { events: Array.from({ length: 501 }, (_, i) => ({ ...EVENT, id: `e-${i}`, groupId: null })) }],
+    ['too many events in a group', { events: Array.from({ length: 101 }, (_, i) => ({ ...EVENT, id: `e-${i}` })) }],
+    ['a group member who is nobody', { groups: [{ ...GROUP, memberIds: ['person-9'] }] }],
+    ['an event member who is nobody', { events: [{ ...EVENT, memberIds: ['person-9'] }] }],
+    ['the user as a member', { events: [{ ...EVENT, memberIds: ['me'] }] }],
+    ['an event in a group that is nobody', { events: [{ ...EVENT, groupId: 'group-9' }] }],
+    ['a repeated group member', { groups: [{ ...GROUP, memberIds: ['person-1', 'person-1'] }] }],
+    ['a repeated event member', { events: [{ ...EVENT, memberIds: ['person-1', 'person-1'] }] }],
+    ['51 group members', { people: people(51), groups: [{ ...GROUP, memberIds: people(51).map((p) => p.id) }], events: [], debts: [] }],
+    ['51 event members', { people: people(51), groups: [], events: [{ ...EVENT, groupId: null, memberIds: people(51).map((p) => p.id) }], debts: [] }],
+    ['members that are not a list', { groups: [{ ...GROUP, memberIds: { length: 1 } }] }],
+    ['a member id that is not text', { groups: [{ ...GROUP, memberIds: [7] }] }],
+    ['an end before the start', { events: [{ ...EVENT, startDate: '2026-11-03', endDate: '2026-11-01' }] }],
+    ['a made-up date', { events: [{ ...EVENT, startDate: '2026-02-30' }] }],
+    ['a zero budget', { events: [{ ...EVENT, budget: 0 }] }],
+    ['a fractional budget', { events: [{ ...EVENT, budget: 10.5 }] }],
+    ['a simplify that is not true or false', { events: [{ ...EVENT, simplify: 'yes' }] }],
+    ['a blank group name', { groups: [{ ...GROUP, name: ' ' }] }],
+    ['a long event name', { events: [{ ...EVENT, name: 'x'.repeat(81) }] }],
+    ['a repeated group id', { groups: [GROUP, GROUP] }],
+    ['a groups list that is not a list', { groups: { length: 1 } }],
+  ])('rejects a backup with %s', async (_name, patch) => {
+    await expect(openBackup(await current(patch), PW)).rejects.toThrow('invalid data')
+  })
+
+  it('accepts open-ended dates and a standalone event with no members', async () => {
+    const events = [{ ...EVENT, startDate: '2026-11-01' }, { ...EVENT, id: 'event-2', groupId: null, memberIds: [], endDate: '2026-11-01' }]
+    const { data } = await openBackup(await current({ events }), PW)
+    expect(data.events).toEqual(events)
+  })
+
+  it('merges groups and events by id with the phone winning', () => {
+    const mine: AppState = { ...emptyState(), people: [PERSON], groups: [{ ...GROUP, name: 'Invented Mine' }], events: [{ ...EVENT, simplify: false }] }
+    const theirs = { ...everything(), groups: [GROUP, { ...GROUP, id: 'group-2' }], events: [EVENT, { ...EVENT, id: 'event-2', groupId: 'group-2' }] }
+    const plan = mergePlan(mine, theirs)
+    expect(plan.groups.map((g) => g.id)).toEqual(['group-2'])
+    expect(plan.events.map((e) => e.id)).toEqual(['event-2'])
+    expect(plan.differences.map((x) => x.key)).toEqual(expect.arrayContaining(['groups/group-1', 'events/event-1']))
+    const merged = applyMerge(mine, plan, theirs)
+    expect(merged.groups[0]?.name).toBe('Invented Mine')
+    expect(merged.events[0]?.simplify).toBe(false)
+    expect(applyMerge(mine, plan, theirs, ['groups/group-1']).groups[0]?.name).toBe('Invented Diwali')
+  })
+
+  it('respects the group and event limits in a merge, without refusing the rest', () => {
+    const full: AppState = { ...emptyState(), groups: Array.from({ length: 200 }, (_, i) => ({ ...GROUP, id: `g-${i}`, memberIds: [] })) }
+    const plan = mergePlan(full, everything())
+    expect(plan.groups).toEqual([])
+    expect(plan.skipped.find((x) => x.collection === 'groups')?.reason).toBe('Too many groups')
+    expect(plan.events).toEqual([{ ...everything().events[0], groupId: null }])
+    expect(plan.skipped.some((x) => x.collection === 'events' && x.reason.includes('group'))).toBe(true)
+    expect(plan.txns).toHaveLength(1)
+
+    const events: AppState = { ...emptyState(), events: Array.from({ length: 500 }, (_, i) => ({ ...EVENT, id: `e-${i}`, groupId: null, memberIds: [] })) }
+    const capped = mergePlan(events, everything())
+    expect(capped.events).toEqual([])
+    expect(capped.skipped.find((x) => x.collection === 'events')?.reason).toBe('Too many events')
+
+    const inGroup: AppState = { ...emptyState(), people: [PERSON], groups: [GROUP], events: Array.from({ length: 100 }, (_, i) => ({ ...EVENT, id: `e-${i}` })) }
+    const perGroup = mergePlan(inGroup, everything())
+    expect(perGroup.events).toEqual([{ ...everything().events[0], groupId: null }])
+  })
+
+  it('drops members left out of the merge and lists the record', async () => {
+    const full: AppState = { ...emptyState(), people: Array.from({ length: 500 }, (_, i) => ({ ...PERSON, id: `p-${i}` })) }
+    const theirs = everything()
+    const plan = mergePlan(full, theirs)
+    expect(plan.groups).toEqual([{ ...theirs.groups[0], memberIds: [] }])
+    expect(plan.events).toEqual([{ ...theirs.events[0], memberIds: [] }])
+    expect(plan.skipped.filter((x) => x.collection === 'groups' || x.collection === 'events').map((x) => x.reason)).toEqual(['Added without 1 person who was left out', 'Added without 1 person who was left out'])
+    const merged = applyMerge(full, plan, theirs)
     await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
   })
 })

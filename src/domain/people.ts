@@ -54,6 +54,7 @@ export const unarchivePerson = (s: AppState, id: string) => patch(s, id, (p) => 
 export function deletePerson(s: AppState, id: string): AppState {
   must(s, id)
   if (s.debts.some((d) => d.personId === id)) throw new Error('This person has debts. Archive them instead')
+  if ([...s.groups, ...s.events].some((x) => x.memberIds.includes(id))) throw new Error('This person is in a group or event. Archive them instead')
   return { ...s, people: s.people.filter((p) => p.id !== id) }
 }
 
@@ -115,7 +116,9 @@ export function mergeSuggestions(s: AppState): { keep: Person; drop: Person }[] 
   return out
 }
 
-/** Moves the dropped person's debts to the kept one, then removes the dropped one. */
+const swap = (ids: string[], dropId: string, keepId: string) => (ids.includes(dropId) ? [...new Set(ids.map((m) => (m === dropId ? keepId : m)))] : ids)
+
+/** Moves the dropped person's debts and memberships to the kept one, then removes the dropped one. */
 export function mergePeople(s: AppState, keepId: string, dropId: string): AppState {
   if (keepId === dropId) throw new Error('Choose two different people')
   const keep = must(s, keepId)
@@ -124,5 +127,7 @@ export function mergePeople(s: AppState, keepId: string, dropId: string): AppSta
     ...s,
     people: s.people.filter((p) => p.id !== dropId),
     debts: s.debts.map((d) => (d.personId === dropId ? { ...d, personId: keepId, person: keep.name } : d)),
+    groups: s.groups.map((g) => ({ ...g, memberIds: swap(g.memberIds, dropId, keepId) })),
+    events: s.events.map((e) => ({ ...e, memberIds: swap(e.memberIds, dropId, keepId) })),
   }
 }
