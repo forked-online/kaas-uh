@@ -66,6 +66,27 @@ export interface Person {
   archivedAt: string | null
 }
 
+/** Shared members for its events. The user is implicit and never a member. */
+export interface Group {
+  id: string
+  name: string
+  memberIds: string[]
+  archivedAt: string | null
+}
+
+/** In a group or standalone (`groupId` null). Dates are YYYY-MM-DD and optional; `budget` is paise. */
+export interface GroupEvent {
+  id: string
+  groupId: string | null
+  name: string
+  memberIds: string[]
+  startDate: string | null
+  endDate: string | null
+  budget: number | null
+  simplify: boolean
+  archivedAt: string | null
+}
+
 /** `person` mirrors the linked person's name, so older code and matching keep working. */
 export interface Debt {
   id: string
@@ -157,6 +178,8 @@ export interface AppState {
   subDismissals: SubscriptionDismissal[]
   debts: Debt[]
   people: Person[]
+  groups: Group[]
+  events: GroupEvent[]
   messages: Message[]
   categories: Category[]
   rules: Record<string, string>

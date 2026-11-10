@@ -4,11 +4,12 @@ import { isValidCore } from './senders'
 import { MAX_PAYEE_ALIASES, validAliases } from './payees'
 import { MAX_DISMISSALS } from './subscriptions'
 import { isPersonName, isPhone, MAX_PEOPLE } from './people'
+import { MAX_EVENTS, MAX_EVENTS_PER_GROUP, MAX_GROUPS, MAX_MEMBERS } from './events'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
 } from './schema'
-import type { AppState, Category, Debt, Message, PayeeAlias, Person, Subscription, SubscriptionDismissal, Txn } from './types'
+import type { AppState, Category, Debt, GroupEvent, Group, Message, PayeeAlias, Person, Subscription, SubscriptionDismissal, Txn } from './types'
 
 export const MAX_BACKUP_BYTES = 50 * 1024 * 1024
 const KDF_ITERATIONS = 600_000
@@ -151,6 +152,13 @@ const validDebt = (d: Debt) =>
   isId(d.id) && isText(d.person) && (d.personId === null || isOptionalId(d.personId)) && isText(d.match) && isText(d.note) && isDate(d.nextAsk) && Array.isArray(d.events) &&
   d.events.every((e) => isDate(e.date) && isOptionalId(e.txnId) && (e.kind === 'asked' || ((e.kind === 'lent' || e.kind === 'repaid') && isAmount(e.amount))))
 const validPerson = (p: Person) => isId(p.id) && isPersonName(p.name) && (p.phone === null || isPhone(p.phone)) && (p.archivedAt === null || isDate(p.archivedAt))
+/** Length first, so a huge list is refused before it is walked. */
+const isMembers = (x: unknown) => Array.isArray(x) && x.length <= MAX_MEMBERS && x.every(isId) && new Set(x).size === x.length
+const validGroup = (g: Group) => isId(g.id) && isPersonName(g.name) && isMembers(g.memberIds) && (g.archivedAt === null || isDate(g.archivedAt))
+const validEvent = (e: GroupEvent) =>
+  isId(e.id) && (e.groupId === null || isId(e.groupId)) && isPersonName(e.name) && isMembers(e.memberIds) &&
+  (e.startDate === null || isDate(e.startDate)) && (e.endDate === null || isDate(e.endDate)) && !(e.startDate && e.endDate && e.endDate < e.startDate) &&
+  (e.budget === null || isAmount(e.budget)) && typeof e.simplify === 'boolean' && (e.archivedAt === null || isDate(e.archivedAt))
 const validMessage = (m: Message) =>
   isId(m.id) && isText(m.nativeId, 64) && isText(m.from, 100) && isText(m.body, 5000) && Number.isSafeInteger(m.receivedAt) && m.receivedAt >= 0 &&
   ['pending', 'logged', 'ignored', 'duplicate'].includes(m.status) && isAmount(m.amount) && isDirection(m.type) &&
@@ -166,6 +174,8 @@ const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K
   subDismissals: { what: 'subscription suggestion', valid: validSubDismissal },
   debts: { what: 'debt', valid: validDebt },
   people: { what: 'person', valid: validPerson },
+  groups: { what: 'group', valid: validGroup },
+  events: { what: 'event', valid: validEvent },
   messages: { what: 'message', valid: validMessage },
   categories: { what: 'category', valid: validCategory },
 }
@@ -179,6 +189,8 @@ function validate(o: Record<string, unknown>): BackupData {
   if (lists.bills.length > MAX_BILLS) fail('too many bills')
   if (lists.subDismissals.length > MAX_DISMISSALS) fail('too many subscription suggestions')
   if (lists.people.length > MAX_PEOPLE) fail('too many people')
+  if (lists.groups.length > MAX_GROUPS) fail('too many groups')
+  if (lists.events.length > MAX_EVENTS) fail('too many events')
   for (const name of BACKUP_LIST_NAMES) {
     const { what, valid } = VALIDATORS[name]
     const ids = new Set<string>()
@@ -190,6 +202,15 @@ function validate(o: Record<string, unknown>): BackupData {
   const debts = new Set(lists.debts.map((d) => d.id))
   const people = new Set(lists.people.map((p) => p.id))
   if (lists.debts.some((d) => typeof d.personId === 'string' && !people.has(d.personId))) fail('person link')
+  if ([...lists.groups, ...lists.events].some((x) => x.memberIds.some((id) => !people.has(id)))) fail('member link')
+  const perGroup = new Map(lists.groups.map((g) => [g.id, 0]))
+  for (const e of lists.events) {
+    if (e.groupId === null) continue
+    const count = perGroup.get(e.groupId)
+    if (count === undefined) fail('group link')
+    if (count >= MAX_EVENTS_PER_GROUP) fail('too many events in a group')
+    perGroup.set(e.groupId, count + 1)
+  }
   checkAliases(lists.payeeAliases)
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
@@ -250,6 +271,8 @@ const LABELS: { [K in BackupListName]: (x: AppState[K][number]) => string } = {
   messages: (m) => `${m.from} · ${rupees(m.amount)} · ${m.status}`,
   categories: (c) => `${c.name} · ${c.kind === 'in' ? 'money in' : 'money out'}${c.budget ? ` · budget ${rupees(c.budget)}` : ''}`,
   payeeAliases: (a) => `${a.alias} → ${a.name}`,
+  groups: (g) => [g.name, `${g.memberIds.length} members`, g.archivedAt ? `archived ${g.archivedAt}` : ''].filter(Boolean).join(' · '),
+  events: (e) => [e.name, e.startDate && e.endDate ? `${e.startDate} to ${e.endDate}` : e.startDate ?? e.endDate, `${e.memberIds.length} members`, e.budget ? `budget ${rupees(e.budget)}` : '', e.archivedAt ? `archived ${e.archivedAt}` : ''].filter(Boolean).join(' · '),
   bills: (b) => `${b.sender} · ${rupees(b.amount)}${b.dueDate ? ` · due ${b.dueDate}` : ''} · ${b.status}`,
 }
 const labelOf = <K extends BackupListName>(collection: K, x: AppState[K][number]) => (LABELS[collection] as (x: AppState[K][number]) => string)(x).slice(0, 300)
@@ -275,7 +298,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
   const added: Record<string, { id: string }[]> = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals' && name !== 'people').map((name) => [name, fresh(name, s[name], d[name])]),
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals' && name !== 'people' && name !== 'groups' && name !== 'events').map((name) => [name, fresh(name, s[name], d[name])]),
   )
   const bills: AppState['bills'] = []
   let openCount = s.bills.filter((b) => b.status === 'active' || b.status === 'pending-confirm').length
@@ -334,6 +357,41 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     skip('debts', x, 'Added without its person, who was left out')
     return { ...x, personId: null }
   })
+  // Members left out of the merge are dropped from the record, which is listed. An event whose group is left out stands alone.
+  const lostMembers = (x: { memberIds: string[] }) => {
+    const lost = x.memberIds.filter((id) => !knownPeople.has(id)).length
+    return lost ? `Added without ${lost} ${lost === 1 ? 'person who was' : 'people who were'} left out` : null
+  }
+  const known = <T extends { memberIds: string[] }>(x: T): T => ({ ...x, memberIds: x.memberIds.filter((id) => knownPeople.has(id)) })
+  const groups: Group[] = []
+  for (const g of fresh('groups', s.groups, d.groups)) {
+    if (s.groups.length + groups.length >= MAX_GROUPS) skip('groups', g, 'Too many groups')
+    else {
+      const lost = lostMembers(g)
+      if (lost) skip('groups', g, lost)
+      groups.push(lost ? known(g) : g)
+    }
+  }
+  added.groups = groups
+  const perGroup = new Map([...s.groups, ...groups].map((g) => [g.id, 0]))
+  for (const e of s.events) if (e.groupId !== null) perGroup.set(e.groupId, (perGroup.get(e.groupId) ?? 0) + 1)
+  const events: GroupEvent[] = []
+  for (const theirs of fresh('events', s.events, d.events)) {
+    if (s.events.length + events.length >= MAX_EVENTS) {
+      skip('events', theirs, 'Too many events')
+      continue
+    }
+    const lost = lostMembers(theirs)
+    if (lost) skip('events', theirs, lost)
+    let e = lost ? known(theirs) : theirs
+    const count = e.groupId === null ? undefined : perGroup.get(e.groupId)
+    if (e.groupId !== null && (count === undefined || count >= MAX_EVENTS_PER_GROUP)) {
+      skip('events', e, count === undefined ? 'Added on its own, because its group was left out' : 'Added on its own, because its group is full')
+      e = { ...e, groupId: null }
+    } else if (e.groupId !== null) perGroup.set(e.groupId, (count ?? 0) + 1)
+    events.push(e)
+  }
+  added.events = events
   const ids = new Set(s.messages.map((m) => m.id))
   const byRef = new Map(s.messages.flatMap((m) => (m.ref ? [[m.ref, m] as const] : [])))
   const byContent = new Map(s.messages.map((m) => [`${m.receivedAt}:${m.body}`, m]))

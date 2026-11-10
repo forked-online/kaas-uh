@@ -26,6 +26,8 @@ export const COLLECTIONS = {
   subDismissals: { kind: 'list', backup: true, since: 6 },
   debts: { kind: 'list', backup: true, since: 1 },
   people: { kind: 'list', backup: true, since: 7 },
+  groups: { kind: 'list', backup: true, since: 8 },
+  events: { kind: 'list', backup: true, since: 8 },
   messages: { kind: 'list', backup: true, since: 1 },
   categories: { kind: 'list', backup: true, since: 1 },
   rules: { kind: 'meta', backup: true, since: 1 },
@@ -59,7 +61,7 @@ export const MIGRATIONS: readonly Migration[] = [(rows) => rows.map((r) => {
   if (r.collection !== 'txns') return r
   const value = parseRow(r)
   return { ...r, json: JSON.stringify({ ...value, cashKind: null }) }
-}), (rows) => rows, (rows) => rows, (rows) => rows, linkDebtsToPeople]
+}), (rows) => rows, (rows) => rows, (rows) => rows, linkDebtsToPeople, (rows) => rows]
 /**
  * Schema 7: one person per distinct debt name, matched trimmed and case-insensitively, keeping the first spelling seen.
  * Only `personId` is added to a debt. Values are frozen here, so later changes to the people limits can't change this step.

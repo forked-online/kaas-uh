@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { localDate } from '../domain/dates'
 import { debtLeft } from '../domain/ledger'
+import { membershipsOf } from '../domain/events'
 import { formatInr } from '../domain/money'
 import { addPerson, archivePerson, findPeople, mergePeople, mergeSuggestions, personLabel, personTotals, renamePerson, unarchivePerson } from '../domain/people'
 import { useStore } from '../store/AppStore'
@@ -99,6 +100,7 @@ export function PersonScreen() {
       {open.length > 0 && <div className="panel">{open.map((d) => <DebtRow key={d.id} debt={d} />)}</div>}
       {debts.length > open.length && <p className="sub">{debts.length - open.length} settled {debts.length - open.length === 1 ? 'debt' : 'debts'}.</p>}
       {debts.length === 0 && <p className="empty">No debts with {person.name}.</p>}
+      <Memberships personId={person.id} />
       <div className="card">
         <b>Rename</b>
         <p className="sub">Their debts show the new name. Past entries keep the name they were logged with.</p>
@@ -111,5 +113,20 @@ export function PersonScreen() {
         ? <button className="btn alt" onClick={() => update((s) => unarchivePerson(s, person.id), 'Back in pickers')}>Unarchive</button>
         : <button className="btn alt" onClick={() => update((s) => archivePerson(s, person.id, localDate()), 'Archived. Hidden from pickers')}>Archive</button>}
     </div>
+  )
+}
+
+function Memberships({ personId }: { personId: string }) {
+  const { state, go } = useStore()
+  const { groups, events } = membershipsOf(state, personId)
+  if (!groups.length && !events.length) return null
+  return (
+    <>
+      <div className="sec"><h3>Groups and events</h3></div>
+      <div className="panel">
+        {groups.map((g) => <button key={g.id} className="row" onClick={() => go('group', g.id)}><span className="m"><div className="t">{g.name}</div><div className="s">Group{g.archivedAt ? ' · archived' : ''}</div></span></button>)}
+        {events.map((e) => <button key={e.id} className="row" onClick={() => go('event', e.id)}><span className="m"><div className="t">{e.name}</div><div className="s">Event{e.archivedAt ? ' · archived' : ''}</div></span></button>)}
+      </div>
+    </>
   )
 }
