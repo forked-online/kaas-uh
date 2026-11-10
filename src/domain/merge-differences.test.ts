@@ -6,7 +6,7 @@ import type { AppState, Txn } from './types'
 // Invented values only.
 const TODAY = '2026-11-07'
 const backupOf = (s: AppState): BackupData => ({
-  txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories, payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, groups: s.groups, events: s.events, rules: s.rules,
+  txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories, payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, groups: s.groups, events: s.events, sharedExpenses: s.sharedExpenses, settlements: s.settlements, rules: s.rules,
 })
 const spend = (s: AppState, payee: string, amount = 10000) => addManualTxn(s, { type: 'out', amount, categoryId: 'food', payee, note: '', date: TODAY })
 const edit = (s: AppState, id: string, change: Partial<Txn>) => ({ ...s, txns: s.txns.map((t) => (t.id === id ? { ...t, ...change } : t)) })

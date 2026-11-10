@@ -5,11 +5,13 @@ import { MAX_PAYEE_ALIASES, validAliases } from './payees'
 import { MAX_DISMISSALS } from './subscriptions'
 import { isPersonName, isPhone, MAX_PEOPLE } from './people'
 import { MAX_EVENTS, MAX_EVENTS_PER_GROUP, MAX_GROUPS, MAX_MEMBERS } from './events'
+import { MAX_SHARED_EXPENSES, MAX_SHARES, MAX_WEIGHT, myShare } from './shared'
+import { MAX_SETTLEMENTS } from './settlements'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
 } from './schema'
-import type { AppState, Category, Debt, GroupEvent, Group, Message, PayeeAlias, Person, Subscription, SubscriptionDismissal, Txn } from './types'
+import type { AppState, Category, Debt, GroupEvent, Group, Message, PayeeAlias, Person, Settlement, SharedExpense, Subscription, SubscriptionDismissal, Txn } from './types'
 
 export const MAX_BACKUP_BYTES = 50 * 1024 * 1024
 const KDF_ITERATIONS = 600_000
@@ -89,6 +91,39 @@ function checkCashBalance(txns: readonly Txn[]) {
   }
 }
 
+/** Every name in an expense exists, and each share entry and expense point at each other with the same amount. */
+function checkExpenseLinks(lists: BackupData) {
+  const people = new Set(lists.people.map((p) => p.id))
+  const events = new Set(lists.events.map((e) => e.id))
+  const messages = new Set(lists.messages.map((m) => m.id))
+  const txns = new Map(lists.txns.map((t) => [t.id, t]))
+  const expenses = new Map(lists.sharedExpenses.map((x) => [x.id, x]))
+  const settlements = new Map(lists.settlements.map((x) => [x.id, x]))
+  const known = (who: string) => who === 'me' || people.has(who)
+  for (const x of lists.sharedExpenses) {
+    if (!events.has(x.eventId) || !known(x.paidBy) || !x.shares.every((sh) => known(sh.who))) fail('shared expense link')
+    if (x.messageId !== null && !messages.has(x.messageId)) fail('shared expense message')
+    const mine = myShare(x)
+    const entry = x.txnId === null ? undefined : txns.get(x.txnId)
+    if (mine > 0 ? !entry || entry.sharedExpenseId !== x.id || entry.amount !== mine : x.txnId !== null) fail('share entry')
+  }
+  for (const t of lists.txns) {
+    if (t.sharedExpenseId && expenses.get(t.sharedExpenseId)?.txnId !== t.id) fail('share entry')
+    if (t.settlementId && settlements.get(t.settlementId)?.txnId !== t.id) fail('settlement entry')
+  }
+  const groups = new Set(lists.groups.map((g) => g.id))
+  for (const x of lists.settlements) {
+    if ((!x.groupId && !x.eventId) || (x.groupId !== null && !groups.has(x.groupId)) || (x.eventId !== null && !events.has(x.eventId))) fail('settlement scope')
+    if (x.eventId && lists.events.find((e) => e.id === x.eventId)?.groupId !== x.groupId) fail('settlement scope')
+    if (!known(x.from) || !known(x.to) || x.from === x.to) fail('settlement people')
+    if (x.messageId !== null && !messages.has(x.messageId)) fail('settlement message')
+    const txn = x.txnId === null ? undefined : txns.get(x.txnId)
+    if (x.from === 'me' ? !txn || txn.settlementId !== x.id || txn.categoryId !== 'settlement-out' || txn.amount !== x.amount
+      : x.to === 'me' ? !txn || txn.settlementId !== x.id || txn.categoryId !== 'settlement-in' || txn.amount !== x.amount
+        : x.txnId !== null) fail('settlement entry')
+  }
+}
+
 function checkAliases(aliases: readonly PayeeAlias[]) {
   if (!validAliases(aliases)) fail('payee alias')
 }
@@ -141,6 +176,8 @@ const validTxn = (t: Txn) =>
   isId(t.id) && isDirection(t.type) && isAmount(t.amount) && isId(t.categoryId) && isText(t.payee) && isText(t.note) && isDate(t.date) &&
   (t.source === 'sms' || t.source === 'manual') && isOptionalId(t.messageId) && isOptionalId(t.debtId) && isOptionalId(t.subscriptionId) &&
   (t.subscriptionPrevNext === undefined || isDate(t.subscriptionPrevNext)) && (t.subscriptionPrevAmount === undefined || isAmount(t.subscriptionPrevAmount)) && (t.refundOf === null || isOptionalId(t.refundOf)) &&
+  (t.sharedExpenseId === undefined || t.sharedExpenseId === null || (isId(t.sharedExpenseId) && t.type === 'out' && !t.cashKind && !t.debtId && !t.subscriptionId)) &&
+  (t.settlementId === undefined || t.settlementId === null || (isId(t.settlementId) && !t.cashKind && !t.debtId && !t.subscriptionId)) &&
   (t.cashKind === undefined || t.cashKind === null || (t.cashKind === 'withdrawal' && t.type === 'out' && t.categoryId === 'cash-transfer') || (t.cashKind === 'spend' && t.type === 'out') || (t.cashKind === 'adjustment-in' && t.type === 'in') || (t.cashKind === 'adjustment-out' && t.type === 'out'))
 const validSub = (x: Subscription) =>
   isId(x.id) && isText(x.name) && isAmount(x.amount) && (x.cycle === 'Monthly' || x.cycle === 'Yearly') && isDate(x.next) &&
@@ -151,7 +188,8 @@ const validSubDismissal = (x: SubscriptionDismissal) =>
 const validDebt = (d: Debt) =>
   isId(d.id) && isText(d.person) && (d.personId === null || isOptionalId(d.personId)) && isText(d.match) && isText(d.note) && isDate(d.nextAsk) && Array.isArray(d.events) &&
   d.events.every((e) => isDate(e.date) && isOptionalId(e.txnId) && (e.kind === 'asked' || ((e.kind === 'lent' || e.kind === 'repaid') && isAmount(e.amount))))
-const validPerson = (p: Person) => isId(p.id) && isPersonName(p.name) && (p.phone === null || isPhone(p.phone)) && (p.archivedAt === null || isDate(p.archivedAt))
+/** 'me' is the user everywhere a person can be named, so no person may take that id. */
+const validPerson = (p: Person) => isId(p.id) && p.id !== 'me' && isPersonName(p.name) && (p.phone === null || isPhone(p.phone)) && (p.archivedAt === null || isDate(p.archivedAt))
 /** Length first, so a huge list is refused before it is walked. */
 const isMembers = (x: unknown) => Array.isArray(x) && x.length <= MAX_MEMBERS && x.every(isId) && new Set(x).size === x.length
 const validGroup = (g: Group) => isId(g.id) && isPersonName(g.name) && isMembers(g.memberIds) && (g.archivedAt === null || isDate(g.archivedAt))
@@ -159,6 +197,26 @@ const validEvent = (e: GroupEvent) =>
   isId(e.id) && (e.groupId === null || isId(e.groupId)) && isPersonName(e.name) && isMembers(e.memberIds) &&
   (e.startDate === null || isDate(e.startDate)) && (e.endDate === null || isDate(e.endDate)) && !(e.startDate && e.endDate && e.endDate < e.startDate) &&
   (e.budget === null || isAmount(e.budget)) && typeof e.simplify === 'boolean' && (e.archivedAt === null || isDate(e.archivedAt))
+const isWho = (x: unknown) => x === 'me' || isId(x)
+/** Length first, so a huge split is refused before it is walked. Sums are checked with safe integers. */
+function validExpense(x: SharedExpense) {
+  if (!isId(x.id) || !isId(x.eventId) || !isWho(x.paidBy) || !isAmount(x.total) || !isDate(x.date) || !isText(x.payee) || !isText(x.note)) return false
+  if (!['equal', 'exact', 'shares'].includes(x.method) || (x.txnId !== null && !isId(x.txnId)) || (x.messageId !== null && !isId(x.messageId))) return false
+  if (!Array.isArray(x.shares) || x.shares.length === 0 || x.shares.length > MAX_SHARES) return false
+  const who = new Set<string>()
+  let total = 0
+  for (const sh of x.shares as unknown[]) {
+    if (!isRecord(sh) || !isWho(sh.who) || who.has(sh.who as string) || !Number.isSafeInteger(sh.amount) || (sh.amount as number) < 0) return false
+    if (sh.weight !== undefined && !(Number.isSafeInteger(sh.weight) && (sh.weight as number) >= 1 && (sh.weight as number) <= MAX_WEIGHT)) return false
+    who.add(sh.who as string)
+    total += sh.amount as number
+    if (!Number.isSafeInteger(total)) return false
+  }
+  return total === x.total
+}
+const validSettlement = (x: Settlement) => isId(x.id) && (x.groupId === null || isId(x.groupId)) && (x.eventId === null || isId(x.eventId)) &&
+  isWho(x.from) && isWho(x.to) && x.from !== x.to && isAmount(x.amount) && isDate(x.date) && isText(x.note) &&
+  (x.txnId === null || isId(x.txnId)) && (x.messageId === null || isId(x.messageId))
 const validMessage = (m: Message) =>
   isId(m.id) && isText(m.nativeId, 64) && isText(m.from, 100) && isText(m.body, 5000) && Number.isSafeInteger(m.receivedAt) && m.receivedAt >= 0 &&
   ['pending', 'logged', 'ignored', 'duplicate'].includes(m.status) && isAmount(m.amount) && isDirection(m.type) &&
@@ -176,6 +234,8 @@ const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K
   people: { what: 'person', valid: validPerson },
   groups: { what: 'group', valid: validGroup },
   events: { what: 'event', valid: validEvent },
+  sharedExpenses: { what: 'shared expense', valid: validExpense },
+  settlements: { what: 'settlement', valid: validSettlement },
   messages: { what: 'message', valid: validMessage },
   categories: { what: 'category', valid: validCategory },
 }
@@ -191,6 +251,8 @@ function validate(o: Record<string, unknown>): BackupData {
   if (lists.people.length > MAX_PEOPLE) fail('too many people')
   if (lists.groups.length > MAX_GROUPS) fail('too many groups')
   if (lists.events.length > MAX_EVENTS) fail('too many events')
+  if (lists.sharedExpenses.length > MAX_SHARED_EXPENSES) fail('too many shared expenses')
+  if (lists.settlements.length > MAX_SETTLEMENTS) fail('too many settlements')
   for (const name of BACKUP_LIST_NAMES) {
     const { what, valid } = VALIDATORS[name]
     const ids = new Set<string>()
@@ -211,6 +273,7 @@ function validate(o: Record<string, unknown>): BackupData {
     if (count >= MAX_EVENTS_PER_GROUP) fail('too many events in a group')
     perGroup.set(e.groupId, count + 1)
   }
+  checkExpenseLinks(lists)
   checkAliases(lists.payeeAliases)
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
@@ -220,7 +283,7 @@ function validate(o: Record<string, unknown>): BackupData {
   for (const t of lists.txns) {
     if (!t.refundOf) continue
     const purchase = purchases.get(t.refundOf)
-    if (!purchase || t.type !== 'in' || t.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.cashKind || purchase.date > t.date) fail('refund link')
+    if (!purchase || t.type !== 'in' || t.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.cashKind || purchase.sharedExpenseId || purchase.date > t.date) fail('refund link')
     const total = (refunded.get(purchase.id) ?? 0) + t.amount
     if (!Number.isSafeInteger(total) || total > purchase.amount) fail('refund amount')
     refunded.set(purchase.id, total)
@@ -272,6 +335,8 @@ const LABELS: { [K in BackupListName]: (x: AppState[K][number]) => string } = {
   categories: (c) => `${c.name} · ${c.kind === 'in' ? 'money in' : 'money out'}${c.budget ? ` · budget ${rupees(c.budget)}` : ''}`,
   payeeAliases: (a) => `${a.alias} → ${a.name}`,
   groups: (g) => [g.name, `${g.memberIds.length} members`, g.archivedAt ? `archived ${g.archivedAt}` : ''].filter(Boolean).join(' · '),
+  sharedExpenses: (x) => [x.date, rupees(x.total), x.payee, `paid by ${x.paidBy === 'me' ? 'you' : 'a member'}`, `${x.shares.length} sharing`, x.shares.some((sh) => sh.who === 'me') ? `your share ${rupees(myShare(x))}` : ''].filter(Boolean).join(' · '),
+  settlements: (x) => [x.date, rupees(x.amount), x.from === 'me' ? 'you paid' : 'paid', x.to === 'me' ? 'you received' : 'settled'].join(' · '),
   events: (e) => [e.name, e.startDate && e.endDate ? `${e.startDate} to ${e.endDate}` : e.startDate ?? e.endDate, `${e.memberIds.length} members`, e.budget ? `budget ${rupees(e.budget)}` : '', e.archivedAt ? `archived ${e.archivedAt}` : ''].filter(Boolean).join(' · '),
   bills: (b) => `${b.sender} · ${rupees(b.amount)}${b.dueDate ? ` · due ${b.dueDate}` : ''} · ${b.status}`,
 }
@@ -298,7 +363,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
   const added: Record<string, { id: string }[]> = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals' && name !== 'people' && name !== 'groups' && name !== 'events').map((name) => [name, fresh(name, s[name], d[name])]),
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals' && name !== 'people' && name !== 'groups' && name !== 'events' && name !== 'sharedExpenses' && name !== 'settlements').map((name) => [name, fresh(name, s[name], d[name])]),
   )
   const bills: AppState['bills'] = []
   let openCount = s.bills.filter((b) => b.status === 'active' || b.status === 'pending-confirm').length
@@ -426,13 +491,86 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     if (!t.refundOf) return t
     const purchase = purchases.get(t.refundOf)
     const total = (refunded.get(t.refundOf) ?? 0) + t.amount
-    if (purchase && purchase.type === 'out' && purchase.categoryId !== 'lent' && !purchase.cashKind && t.type === 'in' && t.categoryId === 'refund' && purchase.date <= t.date && Number.isSafeInteger(total) && total <= purchase.amount) {
+    if (purchase && purchase.type === 'out' && purchase.categoryId !== 'lent' && !purchase.cashKind && !purchase.sharedExpenseId && t.type === 'in' && t.categoryId === 'refund' && purchase.date <= t.date && Number.isSafeInteger(total) && total <= purchase.amount) {
       refunded.set(t.refundOf, total)
       return t
     }
     skip('txns', t, 'Added without its refund link, which would refund more than was paid')
     const { refundOf: _refundOf, ...unlinked } = t
     return unlinked
+  })
+  // An expense comes with its event, people and share entry, or not at all, so money is never lost or counted twice.
+  const eventIds = new Set([...s.events, ...events].map((e) => e.id))
+  const localExpenses = new Map(s.sharedExpenses.map((x) => [x.id, x]))
+  const finalTxns = new Map([...s.txns, ...txns].map((t) => [t.id, t]))
+  const dropTxns = new Set<string>()
+  const messageIds = new Set([...ids, ...messages.map((m) => m.id)])
+  const sharedExpenses: SharedExpense[] = []
+  for (const x of fresh('sharedExpenses', s.sharedExpenses, d.sharedExpenses)) {
+    const messageId = x.messageId ? localFor.get(x.messageId)?.id ?? x.messageId : null
+    const candidate = messageId === x.messageId ? x : { ...x, messageId }
+    const entry = candidate.txnId === null ? undefined : finalTxns.get(candidate.txnId)
+    const messageKnown = candidate.messageId === null || messageIds.has(candidate.messageId)
+    const reason = s.sharedExpenses.length + sharedExpenses.length >= MAX_SHARED_EXPENSES ? 'Too many shared expenses'
+      : !eventIds.has(candidate.eventId) ? 'Left out, because its event was left out'
+      : ![candidate.paidBy, ...candidate.shares.map((sh) => sh.who)].every((who) => who === 'me' || knownPeople.has(who)) ? 'Left out, because someone in it was left out'
+      : !messageKnown ? 'Left out, because its message was left out'
+      : candidate.txnId !== null && (!entry || entry.sharedExpenseId !== candidate.id || entry.amount !== myShare(candidate)) ? 'Left out, because its share entry was left out'
+      : null
+    if (reason) {
+      skip('sharedExpenses', candidate, reason)
+      if (candidate.txnId !== null) dropTxns.add(candidate.txnId)
+      continue
+    }
+    sharedExpenses.push(candidate)
+  }
+  added.sharedExpenses = sharedExpenses
+  const addedExpenses = new Map(sharedExpenses.map((x) => [x.id, x]))
+  txns = txns.filter((t) => {
+    if (!t.sharedExpenseId) return true
+    const local = localExpenses.get(t.sharedExpenseId)
+    const reason = dropTxns.has(t.id) ? 'Left out with its shared expense'
+      : local ? (local.txnId === t.id ? null : 'Belongs to a shared expense that differs on this phone')
+      : addedExpenses.get(t.sharedExpenseId)?.txnId === t.id ? null : 'Left out with its shared expense'
+    if (reason) skip('txns', t, reason)
+    return !reason
+  })
+  const finalGroups = new Set([...s.groups, ...groups].map((g) => g.id))
+  const finalEvents = new Map([...s.events, ...events].map((e) => [e.id, e]))
+  const localSettlements = new Map(s.settlements.map((x) => [x.id, x]))
+  const finalTxnIds = new Map([...s.txns, ...txns].map((t) => [t.id, t]))
+  const settlements: Settlement[] = []
+  const dropSettlementTxns = new Set<string>()
+  for (const x of fresh('settlements', s.settlements, d.settlements)) {
+    const messageId = x.messageId ? localFor.get(x.messageId)?.id ?? x.messageId : null
+    const candidate = messageId === x.messageId ? x : { ...x, messageId }
+    const txn = candidate.txnId === null ? undefined : finalTxnIds.get(candidate.txnId)
+    const messageKnown = candidate.messageId === null || messageIds.has(candidate.messageId)
+    const reason = s.settlements.length + settlements.length >= MAX_SETTLEMENTS ? 'Too many settlements'
+      : (candidate.groupId !== null && !finalGroups.has(candidate.groupId)) ? 'Left out, because its group was left out'
+      : (candidate.eventId !== null && !finalEvents.has(candidate.eventId)) ? 'Left out, because its event was left out'
+      : (candidate.eventId !== null && finalEvents.get(candidate.eventId)?.groupId !== candidate.groupId) ? 'Left out, because its event and group do not match'
+      : ![candidate.from, candidate.to].every((who) => who === 'me' || knownPeople.has(who)) ? 'Left out, because someone in it was left out'
+      : !messageKnown ? 'Left out, because its message was left out'
+      : candidate.txnId !== null && (!txn || txn.settlementId !== candidate.id || txn.amount !== candidate.amount) ? 'Left out, because its ledger entry was left out'
+      : null
+    if (reason) {
+      skip('settlements', candidate, reason)
+      if (candidate.txnId) dropSettlementTxns.add(candidate.txnId)
+      continue
+    }
+    settlements.push(candidate)
+  }
+  added.settlements = settlements
+  const addedSettlements = new Map(settlements.map((x) => [x.id, x]))
+  txns = txns.filter((t) => {
+    if (!t.settlementId) return true
+    const local = localSettlements.get(t.settlementId)
+    const reason = dropSettlementTxns.has(t.id) ? 'Left out with its settlement'
+      : local ? (local.txnId === t.id ? null : 'Belongs to a settlement that differs on this phone')
+      : addedSettlements.get(t.settlementId)?.txnId === t.id ? null : 'Left out with its settlement'
+    if (reason) skip('txns', t, reason)
+    return !reason
   })
   checkCashBalance([...s.txns, ...txns])
   checkPayeeTotals([...s.txns, ...txns])

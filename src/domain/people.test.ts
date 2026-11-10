@@ -79,7 +79,7 @@ describe('people', () => {
     s = lend(s, 'invented friend', 500)
     s = recordRepayment(s, s.debts[0]!.id, 300, TODAY)
     expect(s.people).toHaveLength(1)
-    expect(personTotals(s, s.people[0]!.id)).toEqual({ lent: 1500, repaid: 300, left: 1200, debts: 2 })
+    expect(personTotals(s, s.people[0]!.id)).toEqual({ lent: 1500, repaid: 300, left: 1200, debts: 2, shared: 0, combined: 1200 })
   })
 })
 

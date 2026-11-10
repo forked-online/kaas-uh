@@ -71,7 +71,7 @@ export function detectRecurring(txns: readonly RecurringTxn[], today = localDate
   const groups = new Map<string, Payment[]>()
   let considered = 0
   for (const t of txns) {
-    if (t.type !== 'out' || t.categoryId === 'lent' || t.cashKind) continue
+    if (t.type !== 'out' || t.categoryId === 'lent' || t.categoryId === 'settlement-out' || t.cashKind) continue
     if (!Number.isSafeInteger(t.amount) || t.amount <= 0 || !isDate(t.date) || t.date > today) continue
     const payee = t.payee.trim()
     const key = normalizePayee(payee)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyMerge, applyReplace, createBackup, mergePlan, openBackup } from '../domain/backup'
 import { emptyState } from '../domain/ledger'
 import { BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, LIST_NAMES, META_NAMES, schemaVersion, type Migration, type Row } from '../domain/schema'
-import type { AppState } from '../domain/types'
+import type { AppState, Txn } from '../domain/types'
 import { diffState, loadState, MemoryDb, rowsToState, stateToRows, type Db, type Diff } from './persist'
 
 const PW = 'invented password'
@@ -35,7 +35,7 @@ const v1State = () => ({
   settings: { ...emptyState().settings, ...V1_SETTINGS },
 })
 const v1Payload = () => ({ txns: [V1_TXN], subs: [V1_SUB], debts: [V1_DEBT], messages: [V1_MESSAGE], categories: [V1_CATEGORY], rules: V1_RULES })
-const migratedTxn = { ...V1_TXN, refundOf: null, cashKind: null }
+const migratedTxn = { ...V1_TXN, refundOf: null, cashKind: null, sharedExpenseId: null, settlementId: null }
 // Schema 7 gives each debt a person. Only `personId` is added to the debt.
 const migratedDebt = { ...V1_DEBT, personId: 'person-1' }
 const migratedPerson = { id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null }
@@ -86,6 +86,10 @@ const everything = () => ({
   people: [{ id: 'person-1', name: 'Invented Friend', phone: '+00 1234', archivedAt: null }],
   groups: [{ id: 'group-1', name: 'Invented Diwali', memberIds: ['person-1'], archivedAt: null }],
   events: [{ id: 'event-1', groupId: 'group-1', name: 'Invented Dinner', memberIds: ['person-1'], startDate: '2026-01-10', endDate: '2026-01-12', budget: 500000, simplify: true, archivedAt: null }],
+  // The V1 entry becomes the user's share, so no extra entry changes counts elsewhere. Only the user is in the split,
+  // so tests that leave people out of a merge still keep the entry. Splits with people are tested in 'shared expenses'.
+  txns: [{ ...V1_TXN, sharedExpenseId: 'shared-1' }],
+  sharedExpenses: [{ id: 'shared-1', eventId: 'event-1', paidBy: 'me', total: 12500, date: '2026-01-15', payee: 'Invented Tea Stall', note: '', method: 'equal', shares: [{ who: 'me', amount: 12500 }], txnId: 't-1', messageId: 'm-1' }],
 }) as AppState
 
 describe('one definition covers every collection', () => {
@@ -95,6 +99,8 @@ describe('one definition covers every collection', () => {
 
   it('has a test fixture with data in every collection', () => {
     const s = everything()
+    s.people = [...s.people, { id: 'person-2', name: 'Invented Guest', phone: null, archivedAt: null }]
+    s.settlements = [{ id: 'settlement-1', groupId: 'group-1', eventId: null, from: 'person-1', to: 'person-2', amount: 500, date: TODAY, note: '', txnId: null, messageId: null }]
     for (const name of LIST_NAMES) expect(s[name].length, name).toBeGreaterThan(0)
     for (const name of META_NAMES) expect(Object.keys(s[name]).length, name).toBeGreaterThan(0)
   })
@@ -110,6 +116,8 @@ describe('one definition covers every collection', () => {
 
   it('diffs every collection', () => {
     const s = everything()
+    s.people = [...s.people, { id: 'person-2', name: 'Invented Guest', phone: null, archivedAt: null }]
+    s.settlements = [{ id: 'settlement-1', groupId: 'group-1', eventId: null, from: 'person-1', to: 'person-2', amount: 500, date: TODAY, note: '', txnId: null, messageId: null }]
     const diff = diffState(emptyState(), s)
     for (const name of LIST_NAMES) expect(diff.puts.some((r) => r.collection === name), name).toBe(true)
     for (const name of META_NAMES) expect(diff.puts.some((r) => r.collection === 'meta' && r.id === name), name).toBe(true)
@@ -135,12 +143,15 @@ describe('one definition covers every collection', () => {
   })
 
   it('merge notices a new item in every backed-up list on its own', () => {
-    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals, people: everything().people,
+    const data = { ...v1Payload(), payeeAliases: everything().payeeAliases, bills: everything().bills, subDismissals: everything().subDismissals, people: [...everything().people, { id: 'person-2', name: 'Invented Guest', phone: null, archivedAt: null }],
       // On its own, a group or event can't keep links to people or a group the single list leaves out.
-      groups: everything().groups.map((g) => ({ ...g, memberIds: [] })), events: everything().events.map((e) => ({ ...e, groupId: null, memberIds: [] })) } as unknown as Parameters<typeof mergePlan>[1]
+      groups: everything().groups.map((g) => ({ ...g, memberIds: [] })), events: everything().events.map((e) => ({ ...e, groupId: null, memberIds: [] })),
+      sharedExpenses: [{ id: 'shared-only', eventId: 'event-1', paidBy: 'me', total: 12500, date: '2026-01-15', payee: 'Invented Tea Stall', note: '', method: 'equal', shares: [{ who: 'person-1', amount: 12500 }], txnId: null, messageId: null }],
+      settlements: [{ id: 'settlement-1', groupId: 'group-1', eventId: null, from: 'person-1', to: 'person-2', amount: 500, date: TODAY, note: '', txnId: null, messageId: null }] } as unknown as Parameters<typeof mergePlan>[1]
     const blank: AppState = { ...emptyState(), categories: [] }
     for (const name of BACKUP_LIST_NAMES) {
-      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], groups: [], events: [], rules: {}, [name]: data[name] } as typeof data
+      const dependencies = name === 'sharedExpenses' ? { people: data.people, events: data.events } : name === 'settlements' ? { people: data.people, groups: data.groups } : {}
+      const only = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], groups: [], events: [], sharedExpenses: [], settlements: [], rules: {}, ...dependencies, [name]: data[name] } as typeof data
       expect(applyMerge(blank, mergePlan(blank, only), only)[name], name).toEqual(data[name])
     }
   })
@@ -317,7 +328,7 @@ describe('backup versions', () => {
   it('opens a V1 backup file with no data loss', async () => {
     const opened = await openBackup(await v1File(), PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], debts: [migratedDebt], payeeAliases: [], bills: [], subDismissals: [], people: [migratedPerson], groups: [], events: [] })
+    expect(opened.data).toEqual({ ...v1Payload(), txns: [migratedTxn], debts: [migratedDebt], payeeAliases: [], bills: [], subDismissals: [], people: [migratedPerson], groups: [], events: [], sharedExpenses: [], settlements: [] })
   })
 
   it('starts the subscription suggestion list empty for a V1 or schema 5 backup', async () => {
@@ -458,7 +469,7 @@ describe('people and the debt link (schema 7)', () => {
     const s = await loadState(db, undefined, undefined, { snapshots: db, now: () => 5, onUpgraded: (r) => reports.push(r) })
     expect(s.debts.map((d) => d.personId)).toEqual(['person-1', 'person-1'])
     expect([...db.saved.values()].map((x) => x.info)).toEqual([expect.objectContaining({ reason: 'upgrade', schema: 6 })])
-    expect(reports).toEqual([{ from: 6, to: schemaVersion(), at: 5, changed: { debts: 2, people: 1 } }])
+    expect(reports).toEqual([{ from: 6, to: schemaVersion(), at: 5, changed: { txns: 1, debts: 2, people: 1 } }])
   })
 
   it('names a debt with no name "Someone", and keeps long names within the limit', async () => {
@@ -546,7 +557,7 @@ describe('groups and events (schema 8)', () => {
   })
 
   it('opens a schema 7 backup file with empty groups and events', async () => {
-    const { groups: _g, events: _e, ...old } = everything()
+    const { groups: _g, events: _e, sharedExpenses: _x, ...old } = everything()
     const { data } = await openBackup(await v2File({ ...old, schema: 7 }), PW)
     expect(data.groups).toEqual([])
     expect(data.events).toEqual([])
@@ -640,5 +651,140 @@ describe('groups and events (schema 8)', () => {
     expect(plan.skipped.filter((x) => x.collection === 'groups' || x.collection === 'events').map((x) => x.reason)).toEqual(['Added without 1 person who was left out', 'Added without 1 person who was left out'])
     const merged = applyMerge(full, plan, theirs)
     await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
+  })
+})
+
+describe('shared expenses (schema 9)', () => {
+  const PERSON = { id: 'person-1', name: 'Invented Friend', phone: null, archivedAt: null }
+  const EVENT = { id: 'event-1', groupId: null, name: 'Invented Dinner', memberIds: ['person-1'], startDate: null, endDate: null, budget: null, simplify: true, archivedAt: null }
+  const SHARE_TXN: Txn = { id: 't-share', type: 'out', amount: 12500, categoryId: 'food', payee: 'Invented Dinner Place', note: '', date: '2026-01-11', source: 'manual', refundOf: null, cashKind: null, sharedExpenseId: 'shared-1' }
+  const EXPENSE = { id: 'shared-1', eventId: 'event-1', paidBy: 'me', total: 25000, date: '2026-01-11', payee: 'Invented Dinner Place', note: '', method: 'equal', shares: [{ who: 'me', amount: 12500 }, { who: 'person-1', amount: 12500 }], txnId: 't-share', messageId: null }
+  const mine = (): AppState => ({ ...emptyState(), people: [PERSON], events: [EVENT], txns: [SHARE_TXN], sharedExpenses: [EXPENSE] } as unknown as AppState)
+  const backup = (patch: Record<string, unknown> = {}) => ({ ...mine(), ...patch }) as unknown as AppState
+
+  it('loads a schema 8 database: every entry gains an empty link, nothing else changes', async () => {
+    const db = dbWith([...v1Rows().filter((r) => r.collection !== 'debts'), row('debts', migratedDebt), row('txns', { ...V1_TXN, refundOf: null, cashKind: null } as Txn), row('people', migratedPerson), stamp(8)])
+    const reports: unknown[] = []
+    const s = await loadState(db, undefined, undefined, { snapshots: db, now: () => 5, onUpgraded: (r) => reports.push(r) })
+    expect(s.txns).toEqual([{ ...V1_TXN, refundOf: null, cashKind: null, sharedExpenseId: null, settlementId: null }])
+    expect(s.sharedExpenses).toEqual([])
+    expect(reports).toEqual([{ from: 8, to: schemaVersion(), at: 5, changed: { txns: 1 } }])
+  })
+
+  it('opens a schema 8 backup file with no shared expenses', async () => {
+    const { sharedExpenses: _x, ...old } = everything()
+    const { data } = await openBackup(await v2File({ ...old, txns: [{ ...V1_TXN, refundOf: null, cashKind: null }], schema: 8 }), PW)
+    expect(data.sharedExpenses).toEqual([])
+    expect(data.txns).toEqual([{ ...V1_TXN, refundOf: null, cashKind: null, sharedExpenseId: null, settlementId: null }])
+    expect(data.settlements).toEqual([])
+  })
+
+  it('round-trips a shared expense and its share entry', async () => {
+    const { data } = await openBackup(await createBackup(mine(), PW, TODAY), PW)
+    expect([data.sharedExpenses, data.txns]).toEqual([[EXPENSE], [SHARE_TXN]])
+  })
+
+  const current = (patch: Record<string, unknown>) => v2File({ ...mine(), schema: schemaVersion(), ...patch })
+  const withExpense = (patch: Record<string, unknown>) => ({ sharedExpenses: [{ ...EXPENSE, ...patch }] })
+  it.each([
+    ['shares that do not sum to the total', withExpense({ total: 25001 })],
+    ['shares that go over the total', withExpense({ shares: [{ who: 'me', amount: 12500 }, { who: 'person-1', amount: 12501 }] })],
+    ['a negative share', withExpense({ shares: [{ who: 'me', amount: 12500 }, { who: 'person-1', amount: 13500 }, { who: 'person-1', amount: -1000 }] })],
+    ['a repeated person in the split', withExpense({ shares: [{ who: 'me', amount: 12500 }, { who: 'person-1', amount: 6250 }, { who: 'person-1', amount: 6250 }] })],
+    ['52 shares', withExpense({ shares: Array.from({ length: 52 }, (_, i) => ({ who: i ? `p-${i}` : 'me', amount: i ? 0 : 25000 })) })],
+    ['shares that are not a list', withExpense({ shares: { length: 1 } })],
+    ['no shares', withExpense({ shares: [] })],
+    ['an unknown event', withExpense({ eventId: 'event-9' })],
+    ['an unknown person in the split', withExpense({ shares: [{ who: 'me', amount: 12500 }, { who: 'person-9', amount: 12500 }] })],
+    ['an unknown payer', withExpense({ paidBy: 'person-9' })],
+    ['an unknown method', withExpense({ method: 'percent' })],
+    ['a zero total', withExpense({ total: 0, shares: [{ who: 'me', amount: 0 }] })],
+    ['a share entry that is missing', withExpense({ txnId: 't-9' })],
+    ['no share entry for a share of yours', { ...withExpense({ txnId: null }), txns: [] }],
+    ['a share entry for a zero share', { ...withExpense({ shares: [{ who: 'me', amount: 0 }, { who: 'person-1', amount: 25000 }] }) }],
+    ['a share entry with another amount', { txns: [{ ...SHARE_TXN, amount: 12000 }] }],
+    ['a share entry that points elsewhere', { txns: [{ ...SHARE_TXN, sharedExpenseId: null }] }],
+    ['an entry linked to no expense', { txns: [SHARE_TXN, { ...SHARE_TXN, id: 't-other' }] }],
+    ['a share entry that is cash', { txns: [{ ...SHARE_TXN, cashKind: 'spend' }] }],
+    ['an unknown message', withExpense({ messageId: 'm-9' })],
+    ['a person whose id is the user', { people: [{ ...PERSON, id: 'me' }] }],
+  ])('rejects a backup with %s', async (_name, patch) => {
+    await expect(openBackup(await current(patch), PW)).rejects.toThrow('invalid data')
+  })
+
+  it('rejects a backup with too many shared expenses', async () => {
+    // Made with createBackup, which encodes large files in chunks.
+    const many = { ...mine(), sharedExpenses: Array.from({ length: 5001 }, (_, i) => ({ ...EXPENSE, id: `x-${i}`, txnId: null, shares: [{ who: 'person-1', amount: 25000 }] })), txns: [] } as unknown as AppState
+    await expect(openBackup(await createBackup(many, PW, TODAY), PW)).rejects.toThrow('too many shared expenses')
+  })
+
+  it('accepts a payer outside the split and an expense with no share of yours', async () => {
+    const expense = { ...EXPENSE, paidBy: 'person-1', shares: [{ who: 'me', amount: 25000 }] }
+    const other = { ...EXPENSE, id: 'shared-2', txnId: null, method: 'shares', shares: [{ who: 'person-1', amount: 25000, weight: 2 }] }
+    const { data } = await openBackup(await current({ txns: [{ ...SHARE_TXN, amount: 25000 }], sharedExpenses: [expense, other] }), PW)
+    expect(data.sharedExpenses).toEqual([expense, other])
+  })
+
+  it('merges the same expense with different splits: the phone wins, and a broken override changes nothing', () => {
+    const theirs = backup({ sharedExpenses: [{ ...EXPENSE, shares: [{ who: 'me', amount: 5000 }, { who: 'person-1', amount: 20000 }] }] })
+    const plan = mergePlan(mine(), theirs)
+    expect(plan.sharedExpenses).toEqual([])
+    expect(plan.differences.map((x) => x.key)).toEqual(['sharedExpenses/shared-1'])
+    expect(applyMerge(mine(), plan, theirs).sharedExpenses).toEqual([EXPENSE])
+    // Their split says your share is ₹50, but the phone's entry says ₹125.
+    expect(() => applyMerge(mine(), plan, theirs, ['sharedExpenses/shared-1'])).toThrow('nothing was merged')
+  })
+
+  it('skips an expense whose event is left out, with its share entry, and keeps the rest', async () => {
+    const full: AppState = { ...emptyState(), people: [PERSON], events: Array.from({ length: 500 }, (_, i) => ({ ...EVENT, id: `e-${i}`, memberIds: [] })) }
+    const theirs = backup()
+    const plan = mergePlan(full, theirs)
+    expect(plan.sharedExpenses).toEqual([])
+    expect(plan.txns).toEqual([])
+    expect(plan.skipped.filter((x) => x.collection === 'sharedExpenses' || x.collection === 'txns').map((x) => x.reason)).toEqual([
+      'Left out, because its event was left out', 'Left out with its shared expense',
+    ])
+    const merged = applyMerge(full, plan, theirs)
+    await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
+  })
+
+  it('skips an expense whose people are left out', () => {
+    const full: AppState = { ...emptyState(), people: Array.from({ length: 500 }, (_, i) => ({ ...PERSON, id: `p-${i}` })), events: [{ ...EVENT, memberIds: [] }] }
+    const plan = mergePlan(full, backup())
+    expect(plan.sharedExpenses).toEqual([])
+    expect(plan.txns).toEqual([])
+    expect(plan.skipped.find((x) => x.collection === 'sharedExpenses')?.reason).toBe('Left out, because someone in it was left out')
+  })
+
+  it('skips a backup share entry for an expense the phone has with another entry', async () => {
+    const theirs = backup({ txns: [{ ...SHARE_TXN, id: 't-other' }], sharedExpenses: [{ ...EXPENSE, txnId: 't-other' }] })
+    const plan = mergePlan(mine(), theirs)
+    expect(plan.txns).toEqual([])
+    expect(plan.skipped.find((x) => x.collection === 'txns')?.reason).toBe('Belongs to a shared expense that differs on this phone')
+    const merged = applyMerge(mine(), plan, theirs)
+    expect(merged.txns).toEqual([SHARE_TXN])
+    await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
+  })
+
+  it('adds a new expense with its entry into a phone that has the event', async () => {
+    const phone: AppState = { ...emptyState(), people: [PERSON], events: [EVENT] } as unknown as AppState
+    const plan = mergePlan(phone, backup())
+    expect(plan.sharedExpenses).toEqual([EXPENSE])
+    expect(plan.txns).toEqual([SHARE_TXN])
+    const merged = applyMerge(phone, plan, backup())
+    await expect(openBackup(await createBackup(merged, PW, TODAY), PW)).resolves.toBeTruthy()
+  })
+})
+
+describe('settlements (schema 10)', () => {
+  it('adds a blank settlement link when upgrading schema 9 rows and backups', async () => {
+    const oldTxn = { ...V1_TXN, refundOf: null, cashKind: null, sharedExpenseId: null }
+    const db = dbWith([row('txns', oldTxn), stamp(9)])
+    const loaded = await loadState(db)
+    expect(loaded.txns).toEqual([{ ...oldTxn, settlementId: null }])
+    expect(loaded.settlements).toEqual([])
+    const { data } = await openBackup(await v2File({ ...emptyState(), txns: [oldTxn], schema: 9 }), PW)
+    expect(data.txns).toEqual([{ ...oldTxn, settlementId: null }])
+    expect(data.settlements).toEqual([])
   })
 })

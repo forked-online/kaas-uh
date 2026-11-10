@@ -127,9 +127,10 @@ export const unarchiveEvent = (s: AppState, id: string): AppState => {
   mustEvent(s, id)
   return { ...s, events: s.events.map((e) => (e.id === id ? { ...e, archivedAt: null } : e)) }
 }
-/** Shared expenses (PR 3) must add their check here: an event with expenses is archived, never deleted. */
+/** An event with shared expenses is archived, never deleted. */
 export function deleteEvent(s: AppState, id: string): AppState {
   mustEvent(s, id)
+  if (s.sharedExpenses.some((x) => x.eventId === id)) throw new Error('This event has shared expenses. Archive it instead')
   return { ...s, events: s.events.filter((e) => e.id !== id) }
 }
 

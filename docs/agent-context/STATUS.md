@@ -1,7 +1,7 @@
 # Status
 
-**Now:** The V2 PR stack is open as #10 to #19, unmerged. Release APK 1.1.0 is built from its top. All testing is automated or in a browser, with invented data. Nothing in this stack has run on a phone.
-**Next:** the user runs the phone checklist below, reviews, and merges from #10 upward. Then masked real SMS samples, then #8 and #9, which were skipped for now. Resume steps: `README.md`.
+**Now:** The original V2 stack (#10 to #19) is merged. PRs #20–#23 are open and stacked; #23 contains PR3–PR6. Typecheck, 845 tests, browser checks with invented data, and the 1.2.0 release build pass. This feature work has not run on a real phone.
+**Next:** review/merge the PR stack, then the user can install the APK after exporting a fresh backup. Do not install it: phone targeting and installation require the user's approval. Resume steps: `README.md`.
 
 - V1 prototype: `prototype/kaasu-prototype.html`, https://app.superset.sh/page/kaasu-budget-tracker-prototype-7j2wow
 - V2 overview: `prototype/kaasu-v2-overview.html`, https://app.superset.sh/page/kaasu-v2-plan-q2gckz
@@ -14,6 +14,24 @@ Built on 2026-11-07 from `feature/subscription-watch`, the top of the stack: 25 
 - APK: `kaasu-1.1.0.apk` in the repo root, ignored by git. 12,408,949 bytes. SHA-256 `d37df3b33f1a1313fb0ab59a6eea91fd26bf70b6ca0988b7ee43128f32a9df29`.
 - Package `app.kaasu`, versionCode 2, version 1.1.0. Signed with the same certificate as `kaasu-1.0.0.apk`, confirmed with `apksigner`. `INTERNET` isn't among its permissions, confirmed with `aapt2`.
 - Keep `kaasu-1.0.0.apk` and a backup made by 1.0.0. Android won't install 1.0.0 over 1.1.0 without erasing data, and 1.0.0 can't open the newer backups.
+
+## Events and Groups release 1.2.0
+
+Built on 2026-11-10 from `feature/shared-expenses` at versionCode 3 / 1.2.0. APK: `kaasu-1.2.0.apk` in the repo root, ignored by git; 12,425,845 bytes. SHA-256 `d91f6740913cd6a894dbc72c757e007a3b9d822a878b20ed83291eaac7ad68ae`. `apksigner` confirms the same certificate as 1.1.0. `aapt2` confirms there is no `INTERNET` permission. Increase from 1.1.0: 16,896 bytes.
+
+The feature adds schema 9 shared expenses and schema 10 settlements after schema 7 People and schema 8 Groups/Events. User share entries alone count as spending; settlements do not count as income or spending.
+
+Verified in browser with invented data: create a group, event, and equal split; group summary shows whole bill and personal share; record a settlement and see the balance clear; SMS review's “Share it” logs only the user's half to the ledger. The browser SMS fixture was removed after the check.
+
+Phone checklist for 1.2.0:
+1. Export a fresh backup from the installed version and keep it off the phone.
+2. Install only with `adb install -r kaasu-1.2.0.apk` after the user explicitly approves phone access. Never uninstall to resolve a failure.
+3. Confirm existing data remains intact; the schema migration reports changes and a saved pre-upgrade copy is available in Settings.
+4. Add a saved person, group, event, shared expense, and settlement. Confirm only your share appears in spending, and balances match the split.
+5. Review an outgoing SMS using “Share it”; review an incoming repayment suggestion if one appears. Confirm both require your tap and ordinary income/spending totals exclude settlements.
+6. Export a backup and reopen it in Import to confirm shared expenses and settlements are included.
+
+Do not use real SMS, account details, or names in public fixtures or reports. Real SQLite migration, Android rendering, SMS settlement matching, and phone upgrade from 1.1.0 remain unverified.
 
 | PR | Work | Issue | Review |
 |---|---|---|---|
@@ -133,3 +151,5 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - 2026-11-10: PR 1 screens: People (search, add, archive, merge suggestions with Apply), person page, person picker in Add debt and review "lent", People button on Debts, duplicates line on the Home upgrade card. Browser check with an invented schema-6 database passed. In dev, StrictMode took two upgrade copies 1 ms apart (PR 0 path, not investigated).
 - 2026-11-10: PR 2 (groups and events) domain on `feature/groups-events`, stacked on PR 1: `groups` and `events` at schema 8 (migration adds nothing), member rules incl. decision 3, `activeEvents`, backup validation and merge. 766 tests pass. Decisions in `KNOWN-GAPS.md` under Groups and events.
 - 2026-11-10: PR 2 screens: Events button on Debts, Groups and events list, group page (members via the person picker, its events, new event), event page (members with the "also adds them to <group>" hint, dates, budget, simplify, archive, delete), memberships on the person page. Browser check with an invented schema-7 database passed: update card 7 to 8, group with 3 members, 2 events with subsets, a non-member added to an event joined the group, person page lists memberships. 766 tests pass.
+- 2026-11-10: PR3–PR6 implemented locally on `feature/shared-expenses`: schema 9 shared expenses, schema 10 settlements, split-aware debts/balances, SMS review actions, and group summaries. Typecheck and full suite pass (31 files, 845 tests). Browser checks covered an equal split, group summary, settlement, an invented outgoing SMS that created a shared expense with only the user's share in spending, and the person page after a group settlement. A red-first regression caught and fixed the shared-balance direction. Final release APK 1.2.0 built and inspected; phone verification remains pending.
+- 2026-11-10: Pushed `feature/shared-expenses` at `ef6da68` and opened stacked PR #23 against #22. PR #23 is open and mergeable; no CI checks are configured. PRs #20–#23 remain unmerged. APK 1.2.0 is local and ready for the user's phone checklist.
