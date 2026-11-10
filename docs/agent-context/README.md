@@ -1,6 +1,6 @@
 # Kaasu agent context
 
-Offline Android budget tracker built with React and Capacitor. The original V2 stack (#10 to #19) is merged. Migration safety, People, and Groups/Events are in open PRs #20–#22; shared expenses, settlements, SMS review, and group summaries are complete locally on `feature/shared-expenses`, ready for PR review.
+Offline Android budget tracker built with React and Capacitor. The original V2 stack (#10 to #19) is merged. Migration safety, People, Groups/Events, and shared expenses/settlements are open as PRs #20–#23. The 1.2.0 APK is built locally; real-phone verification remains pending.
 
 ## Resume here
 

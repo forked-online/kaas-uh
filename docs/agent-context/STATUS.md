@@ -1,7 +1,7 @@
 # Status
 
-**Now:** The original V2 stack (#10 to #19) is merged. Migration safety (PR0), People (PR1), and Groups/Events (PR2) are committed below the current `feature/shared-expenses` work. PR3–PR6 are implemented locally. Typecheck, 845 tests, browser checks with invented data, and the 1.2.0 release build pass. This feature work has not run on a real phone.
-**Next:** finish the reviewable PR for PR3–PR6 and share the APK plus phone checklist. Do not install it: phone targeting and installation require the user's approval. Resume steps: `README.md`.
+**Now:** The original V2 stack (#10 to #19) is merged. PRs #20–#23 are open and stacked; #23 contains PR3–PR6. Typecheck, 845 tests, browser checks with invented data, and the 1.2.0 release build pass. This feature work has not run on a real phone.
+**Next:** review/merge the PR stack, then the user can install the APK after exporting a fresh backup. Do not install it: phone targeting and installation require the user's approval. Resume steps: `README.md`.
 
 - V1 prototype: `prototype/kaasu-prototype.html`, https://app.superset.sh/page/kaasu-budget-tracker-prototype-7j2wow
 - V2 overview: `prototype/kaasu-v2-overview.html`, https://app.superset.sh/page/kaasu-v2-plan-q2gckz
@@ -152,3 +152,4 @@ All in `V2-QUESTIONS.md`, including the backup schedule.
 - 2026-11-10: PR 2 (groups and events) domain on `feature/groups-events`, stacked on PR 1: `groups` and `events` at schema 8 (migration adds nothing), member rules incl. decision 3, `activeEvents`, backup validation and merge. 766 tests pass. Decisions in `KNOWN-GAPS.md` under Groups and events.
 - 2026-11-10: PR 2 screens: Events button on Debts, Groups and events list, group page (members via the person picker, its events, new event), event page (members with the "also adds them to <group>" hint, dates, budget, simplify, archive, delete), memberships on the person page. Browser check with an invented schema-7 database passed: update card 7 to 8, group with 3 members, 2 events with subsets, a non-member added to an event joined the group, person page lists memberships. 766 tests pass.
 - 2026-11-10: PR3–PR6 implemented locally on `feature/shared-expenses`: schema 9 shared expenses, schema 10 settlements, split-aware debts/balances, SMS review actions, and group summaries. Typecheck and full suite pass (31 files, 845 tests). Browser checks covered an equal split, group summary, settlement, an invented outgoing SMS that created a shared expense with only the user's share in spending, and the person page after a group settlement. A red-first regression caught and fixed the shared-balance direction. Final release APK 1.2.0 built and inspected; phone verification remains pending.
+- 2026-11-10: Pushed `feature/shared-expenses` at `ef6da68` and opened stacked PR #23 against #22. PR #23 is open and mergeable; no CI checks are configured. PRs #20–#23 remain unmerged. APK 1.2.0 is local and ready for the user's phone checklist.
