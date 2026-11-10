@@ -20,12 +20,13 @@ const DEFAULT_CATEGORIES: Category[] = [
   out('food', 'Food & tea', '#ff9d5c', 0), out('groc', 'Groceries', '#b9cf5b', 0), out('trav', 'Travel', '#62c3e6', 0),
   out('bill', 'Rent & bills', '#a897ff', 0), out('subs', 'Subscriptions', '#f283bb', 0), out('shop', 'Shopping', '#e8c04f', 0),
   out('health', 'Health', '#5fdcb5', 0), out('fun', 'Going out', '#ff7f78', 0), out('misc', 'Other', '#b4adbd', 0),
-  inc('sal', 'Salary', '#74dcb9'), inc('free', 'Freelance', '#8fe0a0'), inc('refund', 'Refund', '#8ec9b4'), inc('gift', 'Gift & other', '#c4d48f'),
+  out('settlement-out', 'Settlement paid', '#b4adbd', 0),
+  inc('sal', 'Salary', '#74dcb9'), inc('free', 'Freelance', '#8fe0a0'), inc('refund', 'Refund', '#8ec9b4'), inc('gift', 'Gift & other', '#c4d48f'), inc('settlement-in', 'Settlement received', '#b4adbd'),
 ]
 const CUSTOM_COLORS = ['#7fb3ff', '#d6a4ff', '#ffb3c7', '#9fe870', '#ffd27f', '#7fe0e0']
 
 export const emptyState = (): AppState => ({
-  txns: [], subs: [], subDismissals: [], debts: [], people: [], groups: [], events: [], messages: [], payeeAliases: [], bills: [],
+  txns: [], subs: [], subDismissals: [], debts: [], people: [], groups: [], events: [], sharedExpenses: [], settlements: [], messages: [], payeeAliases: [], bills: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   rules: {},
   settings: {
@@ -136,7 +137,7 @@ export function suggestDecision(s: AppState, m: Message): Suggestion {
 
 // Logging messages
 
-const makeTxn = (t: Omit<Txn, 'id'>): Txn => ({ id: newId(), ...t })
+export const makeTxn = (t: Omit<Txn, 'id'>): Txn => ({ id: newId(), ...t })
 
 export function logMessage(s: AppState, messageId: string, d: Decision): AppState {
   const m = must(s.messages.find((x) => x.id === messageId), 'This message')
@@ -225,7 +226,7 @@ export const updateTxn = (s: AppState, id: string, patch: { categoryId?: string;
 export function linkRefund(s: AppState, refundId: string, purchaseId: string): AppState {
   const refund = must(s.txns.find((t) => t.id === refundId), 'This refund')
   const purchase = must(s.txns.find((t) => t.id === purchaseId), 'This purchase')
-  if (refund.type !== 'in' || refund.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.cashKind || purchase.date > refund.date) throw new Error('Choose a valid purchase and refund')
+  if (refund.type !== 'in' || refund.categoryId !== 'refund' || purchase.type !== 'out' || purchase.categoryId === 'lent' || purchase.cashKind || purchase.sharedExpenseId || purchase.date > refund.date) throw new Error('Choose a valid purchase and refund')
   const already = s.txns.filter((t) => t.refundOf === purchase.id && t.id !== refund.id).reduce((sum, t) => sum + t.amount, 0)
   if (refund.amount > purchase.amount - already) throw new Error('Refunds cannot exceed the purchase')
   return { ...s, txns: replaceById(s.txns, { ...refund, refundOf: purchase.id }) }
@@ -235,19 +236,28 @@ export function refundCandidates(s: AppState, refund: Txn): Txn[] {
   const key = normalize(refund.payee)
   const refunded = new Map<string, number>()
   for (const t of s.txns) if (t.refundOf && t.id !== refund.id) refunded.set(t.refundOf, (refunded.get(t.refundOf) ?? 0) + t.amount)
-  return s.txns.filter((t) => t.type === 'out' && t.categoryId !== 'lent' && !t.cashKind && t.date <= refund.date && t.amount - (refunded.get(t.id) ?? 0) >= refund.amount)
+  return s.txns.filter((t) => t.type === 'out' && t.categoryId !== 'lent' && !t.cashKind && !t.sharedExpenseId && t.date <= refund.date && t.amount - (refunded.get(t.id) ?? 0) >= refund.amount)
     .sort((a, b) => Number(normalize(b.payee) === key) - Number(normalize(a.payee) === key) || b.date.localeCompare(a.date))
     .slice(0, 5)
 }
 
-const removeTxns = (txns: Txn[], ids: Set<string>) => txns.filter((t) => !ids.has(t.id)).map((t) => {
+export const removeTxns = (txns: Txn[], ids: Set<string>) => txns.filter((t) => !ids.has(t.id)).map((t) => {
   if (!t.refundOf || !ids.has(t.refundOf)) return t
   const { refundOf: _refundOf, ...unlinked } = t
   return unlinked
 })
 
+/** The expense is the unit: its share entry goes, and a linked message returns to review. */
+export function deleteSharedExpense(s: AppState, id: string): AppState {
+  const expense = must(s.sharedExpenses.find((x) => x.id === id), 'This shared expense')
+  const ids = new Set(s.txns.filter((t) => t.sharedExpenseId === id || t.id === expense.txnId).map((t) => t.id))
+  const next: AppState = { ...s, sharedExpenses: s.sharedExpenses.filter((x) => x.id !== id), txns: removeTxns(s.txns, ids) }
+  return expense.messageId ? setMessageStatus(next, expense.messageId, 'pending') : next
+}
+
 export function deleteTxn(s: AppState, id: string): AppState {
   const target = must(s.txns.find((t) => t.id === id), 'This entry')
+  if (target.sharedExpenseId && s.sharedExpenses.some((x) => x.id === target.sharedExpenseId)) return deleteSharedExpense(s, target.sharedExpenseId)
   const group = target.messageId ? s.txns.filter((t) => t.messageId === target.messageId) : [target]
   const ids = new Set(group.map((t) => t.id))
   let next: AppState = { ...s, txns: removeTxns(s.txns, ids) }
@@ -369,7 +379,7 @@ export const forgetRule = (s: AppState, key: string): AppState => {
 }
 
 /** The spending definition shared by month totals and the calendar: money out, other than lent money and ATM withdrawals. */
-export const isSpending = (t: Txn) => t.type === 'out' && t.categoryId !== 'lent' && t.cashKind !== 'withdrawal'
+export const isSpending = (t: Txn) => t.type === 'out' && t.categoryId !== 'lent' && t.categoryId !== 'settlement-out' && t.cashKind !== 'withdrawal'
 
 /** Spending per local date in a month, with linked refunds taken off the purchase's day. */
 export function spendingByDay(s: AppState, month: string): Map<string, number> {
@@ -408,12 +418,12 @@ export function monthTotals(s: AppState, month: string) {
   for (const t of s.txns) {
     if (t.refundOf && byId.has(t.refundOf)) continue
     if (monthOf(t.date) !== month) continue
-    if (t.type === 'in' && t.categoryId !== 'repay' && t.cashKind !== 'adjustment-in') income += t.amount
+    if (t.type === 'in' && t.categoryId !== 'repay' && t.categoryId !== 'settlement-in' && t.cashKind !== 'adjustment-in') income += t.amount
   }
   return { income, spent: totalOf(spendingByDay(s, month)), unlogged: totalOf(unloggedByDay(s, month)) }
 }
 export function categorySpend(s: AppState, categoryId: string, month: string) {
-  const purchases = s.txns.filter((t) => t.categoryId === categoryId && t.type === 'out' && monthOf(t.date) === month)
+  const purchases = s.txns.filter((t) => t.categoryId === categoryId && isSpending(t) && monthOf(t.date) === month)
   const ids = new Set(purchases.map((t) => t.id))
   return purchases.reduce((sum, t) => sum + t.amount, 0) - s.txns.reduce((sum, t) => sum + (t.refundOf && ids.has(t.refundOf) ? t.amount : 0), 0)
 }

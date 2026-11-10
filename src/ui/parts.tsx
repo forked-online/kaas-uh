@@ -66,7 +66,7 @@ export function CategoryGrid({ kind, value, onChange }: { kind: Direction; value
   const { state } = useStore()
   return (
     <div className="cats">
-      {state.categories.filter((c) => c.kind === kind).map((c) => (
+      {state.categories.filter((c) => c.kind === kind && c.id !== 'settlement-out' && c.id !== 'settlement-in').map((c) => (
         <button key={c.id} className={`cat ${value === c.id ? 'on' : ''}`} aria-pressed={value === c.id} onClick={() => onChange(c.id)}>
           <Tile categoryId={c.id} />{c.name}
         </button>

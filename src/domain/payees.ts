@@ -69,6 +69,7 @@ export function payeeHistory(state: AppState, name: string, parents = new Map(st
   for (const t of state.txns) if (t.refundOf && purchaseIds.has(t.refundOf)) refunds.set(t.refundOf, add(refunds.get(t.refundOf) ?? 0, t.amount))
   for (const t of entries) {
     if (t.cashKind === 'withdrawal' || t.cashKind === 'adjustment-in') continue
+    if (t.categoryId === 'settlement-out' || t.categoryId === 'settlement-in') continue
     if (t.refundOf && byId.has(t.refundOf) && !purchaseIds.has(t.refundOf)) continue
     count++
     if (t.refundOf && byId.has(t.refundOf)) continue

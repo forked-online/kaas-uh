@@ -6,6 +6,9 @@ import {
   addCashTxn, addManualTxn, cashBalance, categoryOf, debtLeft, deleteTxn, ignoreMessage, linkRefund, logBatch, logMessage, monthTotals, openDebts, pendingMessages, refundCandidates, suggestDecision, updateTxn,
 } from '../domain/ledger'
 import { addDays } from '../domain/dates'
+import { activeEvents } from '../domain/events'
+import { addSharedExpense } from '../domain/shared'
+import { addSettlement, settlementFromSms } from '../domain/settlements'
 import { formatInr, parseRupees } from '../domain/money'
 import { prettyPayee } from '../domain/parser'
 import { MAX_QUICK_ADD, parseQuickAdd, type QuickAddResult } from '../domain/quickAdd'
@@ -144,7 +147,7 @@ const Section = ({ title, action, onAction }: { title: string; action?: string; 
   <div className="sec"><h3>{title}</h3>{action && <button onClick={onAction}>{action}</button>}</div>
 )
 
-type Purpose = 'expense' | 'income' | 'subscription' | 'lent' | 'repaid' | 'cash'
+type Purpose = 'expense' | 'income' | 'subscription' | 'lent' | 'repaid' | 'cash' | 'shared' | 'settlement'
 
 export function ReviewScreen() {
   const { state } = useStore()
@@ -169,6 +172,7 @@ function ReviewDone() {
 function ReviewCard({ message: m, position, total, onLater }: { message: Message; position: number; total: number; onLater: () => void }) {
   const { state, update, go, tab, toast } = useStore()
   const suggestion = suggestDecision(state, m)
+  const settlementSuggestion = m.type === 'in' ? settlementFromSms(state, prettyPayee(m.payee), m.amount) : null
   const isOut = m.type === 'out'
   const name = prettyPayee(m.payee)
   const debts = openDebts(state)
@@ -178,6 +182,13 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const [note, setNote] = useState('')
   const [refundPurchaseId, setRefundPurchaseId] = useState<string | null>(null)
   const [billId, setBillId] = useState<string | null>(null)
+  const date = localDate(new Date(m.receivedAt))
+  const defaultEvent = activeEvents(state, date)[0] ?? state.events.find((e) => !e.archivedAt)
+  const [shareEventId, setShareEventId] = useState(defaultEvent?.id ?? '')
+  const [shareMethod, setShareMethod] = useState<'equal' | 'exact' | 'shares'>('equal')
+  const [sharePeople, setSharePeople] = useState<string[]>(defaultEvent ? ['me', ...defaultEvent.memberIds] : [])
+  const [shareAmounts, setShareAmounts] = useState<Record<string, string>>({})
+  const [shareWeights, setShareWeights] = useState<Record<string, string>>({})
   const [debtId, setDebtId] = useState<string | null>('debtId' in suggestion ? suggestion.debtId : null)
   const [person, setPerson] = useState<Picked>({ personId: null, name: '' })
   const [askOn, setAskOn] = useState(addDays(localDate(), 14))
@@ -188,8 +199,8 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const bills = billCandidates(state, m)
 
   const options: [Purpose, string][] = isOut
-    ? [['expense', 'Expense'], ['cash', 'Move to cash'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
-    : [['income', 'Income'], ...(debts.length ? ([['repaid', 'Debt repaid']] as [Purpose, string][]) : [])]
+    ? [['expense', 'Expense'], ['shared', 'Share it'], ['cash', 'Move to cash'], ...(subscription ? ([['subscription', 'Subscription']] as [Purpose, string][]) : []), ['lent', 'Lent to friend']]
+    : [['income', 'Income'], ...(settlementSuggestion ? ([['settlement', 'Event settlement']] as [Purpose, string][]) : []), ...(debts.length ? ([['repaid', 'Debt repaid']] as [Purpose, string][]) : [])]
 
   const decision = (): Decision | null => {
     if (purpose === 'cash') return { kind: 'cash', note }
@@ -200,6 +211,9 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
     return { kind: 'lent', debtId, person: person.name, personId: person.personId, askOn, note }
   }
   const ready = decision()
+  const shareEvent = state.events.find((e) => e.id === shareEventId && !e.archivedAt)
+  const shareReady = !!shareEvent && sharePeople.length > 0 && (shareMethod !== 'exact' || sharePeople.every((id) => parseRupees(shareAmounts[id] ?? '') !== null)) &&
+    (!sharePeople.includes('me') || !!categoryId)
   // The next card appears under the finger, so a double tap must not log it too.
   const shownAt = useRef(Date.now())
   const finish = (change: Parameters<typeof update>[0], text: string) => {
@@ -224,6 +238,27 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
         <label className="f">This was</label>
         <Segment value={purpose} options={options} onChange={setPurpose} />
         {purpose === 'cash' && <div className="hint">This adds to cash and does not count as spending.</div>}
+        {purpose === 'settlement' && settlementSuggestion && <div className="hint">Apply {formatInr(settlementSuggestion.amount)} from {state.people.find((p) => p.id === settlementSuggestion.personId)?.name ?? 'this member'} to {state.events.find((e) => e.id === settlementSuggestion.eventId)?.name ?? 'the event'}. It will not count as income.</div>}
+        {purpose === 'shared' && <>
+          <div className="hint">Choose the event and who shares this payment. Only your part counts as your spending.</div>
+          <label className="f" htmlFor="share-event">Event</label>
+          <select className="i" id="share-event" value={shareEventId} onChange={(e) => { const id = e.target.value; setShareEventId(id); const event = state.events.find((x) => x.id === id); setSharePeople(event ? ['me', ...event.memberIds] : []) }}>
+            <option value="">Choose an event</option>{state.events.filter((e) => !e.archivedAt).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+          {shareEvent && <>
+            <label className="f">Who shares the bill?</label>
+            <div className="panel">{['me', ...shareEvent.memberIds].map((id) => {
+              const personName = id === 'me' ? 'You' : state.people.find((p) => p.id === id)?.name ?? 'Someone'
+              const checked = sharePeople.includes(id)
+              return <div className="row" key={id}><label className="m"><input type="checkbox" checked={checked} onChange={() => setSharePeople((prev) => checked ? prev.filter((x) => x !== id) : [...prev, id])} /> {personName}</label>
+                {checked && shareMethod === 'exact' && <input className="i" aria-label={`${personName} amount in rupees`} inputMode="decimal" value={shareAmounts[id] ?? ''} onChange={(e) => setShareAmounts((x) => ({ ...x, [id]: e.target.value }))} />}
+                {checked && shareMethod === 'shares' && <input className="i" aria-label={`${personName} shares`} inputMode="numeric" value={shareWeights[id] ?? '1'} onChange={(e) => setShareWeights((x) => ({ ...x, [id]: e.target.value }))} />}
+              </div>
+            })}</div>
+            <label className="f">Split</label><Segment value={shareMethod} options={[[ 'equal', 'Equal'], ['exact', 'Exact ₹'], ['shares', 'By shares']]} onChange={setShareMethod} />
+            {sharePeople.includes('me') && <><label className="f">Your spending category</label><CategoryGrid kind="out" value={categoryId} onChange={setCategoryId} /></>}
+          </>}
+        </>}
         {(purpose === 'expense' || purpose === 'income') && (
           <>
             <label className="f">Category{'fromRule' in suggestion && suggestion.fromRule ? ', from your saved rule' : ''}</label>
@@ -258,12 +293,26 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
         <input className="i" id="note" value={note} placeholder="Tea with team" onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className="dock">
-        <button className="btn" disabled={!ready} onClick={() => { if (ready) finish((s) => {
+        <button className="btn" disabled={purpose === 'shared' ? !shareReady : purpose === 'settlement' ? !settlementSuggestion : !ready} onClick={() => {
+          if (purpose === 'settlement' && settlementSuggestion) {
+            finish((s) => addSettlement(s, { groupId: settlementSuggestion.groupId, eventId: settlementSuggestion.eventId, from: settlementSuggestion.personId, to: 'me', amount: settlementSuggestion.amount, date, note, messageId: m.id }), `${formatInr(settlementSuggestion.amount)} settlement recorded`)
+            return
+          }
+          if (purpose === 'shared' && shareReady && shareEvent) {
+            finish((s) => addSharedExpense(s, {
+              eventId: shareEvent.id, paidBy: 'me', total: m.amount, date, payee: name, note, method: shareMethod,
+              categoryId: categoryId ?? 'food', messageId: m.id,
+              participants: sharePeople.map((who) => ({ who, ...(shareMethod === 'exact' ? { amount: parseRupees(shareAmounts[who] ?? '') ?? -1 } : {}), ...(shareMethod === 'shares' ? { weight: Number(shareWeights[who] ?? '1') } : {}) })),
+            }).state, `${formatInr(m.amount)} shared`)
+            return
+          }
+          if (ready) finish((s) => {
           const logged = logMessage(s, m.id, ready)
           const refund = logged.txns.find((t) => t.messageId === m.id)
           const linked = ready.kind === 'income' && ready.categoryId === 'refund' && refundPurchaseId && refund ? linkRefund(logged, refund.id, refundPurchaseId) : logged
           return billId && billCandidates(linked, m).some((b) => b.id === billId) ? setBillStatus(linked, billId, 'paid', Date.now()) : linked
-        }, `${formatInr(m.amount)} logged`) }}>Log {formatInr(m.amount)}</button>
+        }, `${formatInr(m.amount)} logged`)
+        }}>Log {formatInr(m.amount)}</button>
         <div className="acts">
           <button onClick={() => { if (position + 1 >= total) { tab('home'); toast('Still waiting. They stay on Home.') } else onLater() }}>Ask me later</button>
           <button onClick={() => finish((s) => ignoreMessage(s, m.id), 'Ignored')}>Not a real spend</button>

@@ -1,12 +1,12 @@
 # Kaasu agent context
 
-Offline Android budget tracker built with React and Capacitor. V1 is built and tested on an emulator. V2 has an approved approach and release order, with the first stack open as PRs #10 to #19.
+Offline Android budget tracker built with React and Capacitor. The original V2 stack (#10 to #19) is merged. Migration safety, People, and Groups/Events are in open PRs #20–#22; shared expenses, settlements, SMS review, and group summaries are complete locally on `feature/shared-expenses`, ready for PR review.
 
 ## Resume here
 
 1. Read `RULES.md`, then `STATUS.md` for current state.
-2. The stack in `ISSUES-STACK-PLAN.md` is open as PRs #10 to #19. The user runs the phone checklist in `STATUS.md`, reviews and merges.
-3. Remaining items in `V2-QUESTIONS.md`, issues #8 and #9, and the rest of `V2-PLAN.md` come after that.
+2. Read the 1.2.0 release status and phone checklist in `STATUS.md`. Review the working tree before continuing.
+3. Phone targeting and installation require the user's approval. After phone feedback, continue with `V2-QUESTIONS.md`, issues #8 and #9, and `V2-PLAN.md`.
 
 ## Files
 
@@ -14,8 +14,8 @@ Offline Android budget tracker built with React and Capacitor. V1 is built and t
 - `STATUS.md`: state, decisions and ledger
 - `KNOWN-GAPS.md`: V1 limits and unverified points
 - `PLAN.md`: V1 milestones, all built
-- `MIGRATION-SAFETY-PLAN.md`: PR 0 before People: copy before change, update report, import contradictions. Decided, awaiting go-ahead
-- `EVENTS-GROUPS-PLAN.md`: people, groups and events plan, confirmed, awaiting go-ahead for PR 1
+- `MIGRATION-SAFETY-PLAN.md`: local copies before migration and Replace, update report, import conflicts
+- `EVENTS-GROUPS-PLAN.md`: confirmed People, Groups, Events, shared expenses, settlements, SMS review, and group summary plan
 - `ISSUES-STACK-PLAN.md`: stacked PR plan for E12 part 1 and issues #1 to #9, in progress
 - `blockers/github-push-denied.md`: an earlier push denial, and what to do if it returns
 - `V2-PLAN.md`: V2 epics, E0 to E12
@@ -41,6 +41,6 @@ Private to the user, published with `superset pages publish`.
 ## Outside the repo
 
 - Release keystore: `~/.kaasu/`. Back it up, and never commit or print it.
-- Release APKs: `kaasu-1.0.0.apk` and `kaasu-1.1.0.apk` in the repo root, ignored by git.
+- Release APKs: `kaasu-1.0.0.apk`, `kaasu-1.1.0.apk`, and `kaasu-1.2.0.apk` in the repo root, ignored by git.
 - Android emulator: retired, and AVD `kaasu35` deleted. See `RULES.md`.
 - Phone: set `ANDROID_SERIAL` when more than one device is attached.

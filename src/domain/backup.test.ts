@@ -27,7 +27,7 @@ const payloadOf = (s: AppState) => ({ txns: s.txns, subs: s.subs, debts: s.debts
 const dismissal = (n: number): SubscriptionDismissal => ({ id: `dismiss-${n}`, key: `inventedpayee${n}`, name: `Invented Payee ${n}`, amount: 1000, cycle: 'Monthly', dismissedAt: TODAY })
 const backupOf = (s: AppState): BackupData => ({
   txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories,
-  payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, groups: s.groups, events: s.events, rules: s.rules,
+  payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, groups: s.groups, events: s.events, sharedExpenses: s.sharedExpenses, settlements: s.settlements, rules: s.rules,
 })
 
 describe('backup', () => {
@@ -37,7 +37,34 @@ describe('backup', () => {
     expect(file).not.toMatch(/Arun|debited/)
     const opened = await openBackup(file, PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...payloadOf(s), payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, groups: s.groups, events: s.events })
+    expect(opened.data).toEqual({ ...payloadOf(s), payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, groups: s.groups, events: s.events, sharedExpenses: s.sharedExpenses, settlements: s.settlements })
+  })
+
+  it('round-trips settlements and lets one differing settlement use the backup version', async () => {
+    const people = [
+      { id: 'person-a', name: 'Invented Arun', phone: null, archivedAt: null },
+      { id: 'person-b', name: 'Invented Bala', phone: null, archivedAt: null },
+    ]
+    const base: AppState = {
+      ...emptyState(), people,
+      groups: [{ id: 'group-a', name: 'Invented Trip', memberIds: people.map((p) => p.id), archivedAt: null }],
+      settlements: [{ id: 'settlement-a', groupId: 'group-a', eventId: null, from: 'person-a', to: 'person-b', amount: 500, date: TODAY, note: 'invented', txnId: null, messageId: null }],
+    }
+    const { data } = await openBackup(await createBackup(base, PW, TODAY), PW)
+    expect(data.settlements).toEqual(base.settlements)
+    const theirs: BackupData = { ...backupOf(base), settlements: [{ ...base.settlements[0]!, amount: 700 }] }
+    const plan = mergePlan(base, theirs)
+    expect(plan.differences.map((x) => x.key)).toContain('settlements/settlement-a')
+    expect(applyMerge(base, plan, theirs).settlements[0]?.amount).toBe(500)
+    expect(applyMerge(base, plan, theirs, ['settlements/settlement-a']).settlements[0]?.amount).toBe(700)
+  })
+
+  it('rejects a settlement linked to a person or group the backup does not contain', async () => {
+    const state = {
+      ...emptyState(),
+      settlements: [{ id: 'settlement-a', groupId: 'group-missing', eventId: null, from: 'person-missing', to: 'me', amount: 500, date: TODAY, note: '', txnId: 'txn-missing', messageId: null }],
+    } as unknown as AppState
+    await expect(openBackup(await createBackup(state, PW, TODAY), PW)).rejects.toThrow('invalid data')
   })
 
   it.each([
@@ -119,7 +146,7 @@ describe('restore', () => {
 
   it('adds a rule whose name matches an Object prototype key', () => {
     const s = emptyState()
-    const data = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], groups: [], events: [], rules: { constructor: 'food' } as Record<string, string> }
+    const data = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], groups: [], events: [], sharedExpenses: [], settlements: [], rules: { constructor: 'food' } as Record<string, string> }
     expect(Object.keys(applyMerge(s, mergePlan(s, data), data).rules)).toEqual(['constructor'])
   })
 

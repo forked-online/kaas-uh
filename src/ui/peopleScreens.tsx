@@ -3,6 +3,7 @@ import { localDate } from '../domain/dates'
 import { debtLeft } from '../domain/ledger'
 import { membershipsOf } from '../domain/events'
 import { formatInr } from '../domain/money'
+import { personShared } from '../domain/shared'
 import { addPerson, archivePerson, findPeople, mergePeople, mergeSuggestions, personLabel, personTotals, renamePerson, unarchivePerson } from '../domain/people'
 import { useStore } from '../store/AppStore'
 import { Missing } from './moneyScreens'
@@ -88,13 +89,24 @@ export function PersonScreen() {
   const [name, setName] = useState(person?.name ?? '')
   if (!person) return <Missing />
   const totals = personTotals(state, person.id)
+  const shared = personShared(state, person.id)
   const debts = state.debts.filter((d) => d.personId === person.id)
   const open = debts.filter((d) => debtLeft(d) > 0)
   return (
     <div className="scroll">
       <Header title={personLabel(state, person)} right={person.archivedAt ? <span className="pill">Archived</span> : undefined} />
-      <div className="bigamt" style={{ marginTop: 0 }}>{formatInr(totals.left)}</div>
-      <p className="sub" style={{ margin: 0 }}>still owed. Lifetime: lent {formatInr(totals.lent)}, repaid {formatInr(totals.repaid)}.</p>
+      <div className="bigamt" style={{ marginTop: 0 }}>{formatInr(Math.abs(totals.combined))}</div>
+      <p className="sub" style={{ margin: 0 }}>{totals.combined >= 0 ? 'they owe you overall' : 'you owe them overall'} · debt balance {formatInr(totals.left)} · shared balance {formatInr(totals.shared)}.</p>
+      {(shared.byEvent.length > 0 || shared.byGroup.length > 0) && <><div className="sec"><h3>Shared balances</h3></div><div className="panel">
+        {shared.byGroup.map((x) => {
+          const group = state.groups.find((g) => g.id === x.groupId)
+          return <div className="row" key={`group-${x.groupId}`}><span className="m"><div className="t">{group?.name ?? 'Group'}</div><div className="s">Group balance · {x.amount >= 0 ? 'Owes you' : 'You owe'}</div></span><b>{formatInr(Math.abs(x.amount))}</b></div>
+        })}
+        {shared.byEvent.map((x) => {
+          const event = state.events.find((e) => e.id === x.eventId)
+          return <div className="row" key={`event-${x.eventId}`}><span className="m"><div className="t">{event?.name ?? 'Event'}</div><div className="s">{x.amount >= 0 ? 'Owes you' : 'You owe'}</div></span><b>{formatInr(Math.abs(x.amount))}</b></div>
+        })}
+      </div></>}
       {person.phone && <p className="sub">Phone {person.phone}</p>}
       <div className="sec"><h3>Debts</h3></div>
       {open.length > 0 && <div className="panel">{open.map((d) => <DebtRow key={d.id} debt={d} />)}</div>}

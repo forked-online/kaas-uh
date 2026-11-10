@@ -27,6 +27,9 @@ export interface Txn {
   subscriptionPrevAmount?: number
   refundOf?: string | null
   cashKind?: 'withdrawal' | 'spend' | 'adjustment-in' | 'adjustment-out' | null
+  /** Set on the user's share entry of a shared expense. Deleting the entry deletes the whole expense. */
+  sharedExpenseId?: string | null
+  settlementId?: string | null
 }
 
 export interface Subscription {
@@ -96,6 +99,45 @@ export interface Debt {
   note: string
   nextAsk: string
   events: DebtEvent[]
+}
+
+/** `who` is 'me' or a person id. `weight` is kept for the shares method, so an edit can start from it. */
+export interface Share {
+  who: string
+  amount: number
+  weight?: number
+}
+
+/**
+ * One bill in an event, paid by one person ('me' or a person id). Shares sum exactly to `total`, and the payer may be
+ * outside them. Only the user's share is an entry (`txnId`), and only when it is above zero.
+ */
+export interface SharedExpense {
+  id: string
+  eventId: string
+  paidBy: string
+  total: number
+  date: string
+  payee: string
+  note: string
+  method: 'equal' | 'exact' | 'shares'
+  shares: Share[]
+  txnId: string | null
+  messageId: string | null
+}
+
+/** A recorded transfer. eventId scopes standalone or unsimplified event settlements inside a group. */
+export interface Settlement {
+  id: string
+  groupId: string | null
+  eventId: string | null
+  from: string
+  to: string
+  amount: number
+  date: string
+  note: string
+  txnId: string | null
+  messageId: string | null
 }
 
 export interface Message {
@@ -180,6 +222,8 @@ export interface AppState {
   people: Person[]
   groups: Group[]
   events: GroupEvent[]
+  sharedExpenses: SharedExpense[]
+  settlements: Settlement[]
   messages: Message[]
   categories: Category[]
   rules: Record<string, string>

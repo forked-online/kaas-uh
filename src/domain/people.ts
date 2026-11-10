@@ -1,3 +1,4 @@
+import { inExpense, mergeShares, personShared } from './shared'
 import type { AppState, Debt, Person } from './types'
 
 export const MAX_PEOPLE = 500
@@ -55,6 +56,7 @@ export function deletePerson(s: AppState, id: string): AppState {
   must(s, id)
   if (s.debts.some((d) => d.personId === id)) throw new Error('This person has debts. Archive them instead')
   if ([...s.groups, ...s.events].some((x) => x.memberIds.includes(id))) throw new Error('This person is in a group or event. Archive them instead')
+  if (s.sharedExpenses.some((x) => inExpense(x, id))) throw new Error('This person is in a shared expense. Archive them instead')
   return { ...s, people: s.people.filter((p) => p.id !== id) }
 }
 
@@ -92,7 +94,8 @@ export function personTotals(s: AppState, id: string) {
   const debts = s.debts.filter((d) => d.personId === id)
   const lent = sum(debts, 'lent')
   const repaid = sum(debts, 'repaid')
-  return { lent, repaid, left: lent - repaid, debts: debts.length }
+  const shared = personShared(s, id).total
+  return { lent, repaid, left: lent - repaid, debts: debts.length, shared, combined: lent - repaid + shared }
 }
 
 /** Starts with the same whole words, such as "Arun" and "Arun Kumar", or the same text. */
@@ -118,7 +121,7 @@ export function mergeSuggestions(s: AppState): { keep: Person; drop: Person }[] 
 
 const swap = (ids: string[], dropId: string, keepId: string) => (ids.includes(dropId) ? [...new Set(ids.map((m) => (m === dropId ? keepId : m)))] : ids)
 
-/** Moves the dropped person's debts and memberships to the kept one, then removes the dropped one. */
+/** Moves the dropped person's debts, memberships and shared expenses to the kept one, then removes the dropped one. */
 export function mergePeople(s: AppState, keepId: string, dropId: string): AppState {
   if (keepId === dropId) throw new Error('Choose two different people')
   const keep = must(s, keepId)
@@ -129,5 +132,6 @@ export function mergePeople(s: AppState, keepId: string, dropId: string): AppSta
     debts: s.debts.map((d) => (d.personId === dropId ? { ...d, personId: keepId, person: keep.name } : d)),
     groups: s.groups.map((g) => ({ ...g, memberIds: swap(g.memberIds, dropId, keepId) })),
     events: s.events.map((e) => ({ ...e, memberIds: swap(e.memberIds, dropId, keepId) })),
+    sharedExpenses: s.sharedExpenses.map((x) => mergeShares(x, keepId, dropId)),
   }
 }
