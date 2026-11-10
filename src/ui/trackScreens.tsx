@@ -205,7 +205,7 @@ export function DebtsScreen() {
   return (
     <>
       <div className="scroll navpad">
-        <Header title="Debts" backButton={false} right={<div style={{ display: 'flex', gap: 8 }}><button className="btn mini" onClick={() => go('people')}>People</button><button className="btn mini" onClick={() => go('addDebt')}>Add</button></div>} />
+        <Header title="Debts" backButton={false} right={<div style={{ display: 'flex', gap: 8 }}><button className="btn mini" onClick={() => go('people')}>People</button><button className="btn mini" onClick={() => go('events')}>Events</button><button className="btn mini" onClick={() => go('addDebt')}>Add</button></div>} />
         <div className="hero">
           <div className="lbl">Friends owe you</div>
           <div className="big" style={{ marginBottom: 4 }}>{formatInr(open.reduce((a, d) => a + debtLeft(d), 0))}</div>
