@@ -55,9 +55,11 @@ export function OnboardScreen() {
 }
 
 export function HomeScreen() {
-  const { state, go, tab } = useStore()
+  const { state, go, tab, update } = useStore()
   const today = localDate()
   const month = monthOf(today)
+  const upgrade = state.settings.lastUpgrade
+  const upgradedCount = upgrade && typeof upgrade.changed === 'object' ? Object.values(upgrade.changed).reduce((a, n) => a + (Number.isSafeInteger(n) ? n : 0), 0) : 0
   const { income, spent, unlogged } = monthTotals(state, month)
   const left = income - spent - unlogged
   const base = Math.max(income, spent + unlogged, 1)
@@ -88,6 +90,16 @@ export function HomeScreen() {
           </div>
           <div className="legend"><div><b>{formatInr(income)}</b>Income</div><div><b>{formatInr(spent)}</b>Spent</div><div><b>{formatInr(unlogged)}</b>Unlogged</div></div>
         </div>
+        {upgrade && (
+          <div className="card" role="status">
+            <b>Kaasu updated your data</b>
+            <p className="sub">This version changed how it stores data ({upgrade.from} to {upgrade.to}), and updated {upgradedCount} {upgradedCount === 1 ? 'record' : 'records'}. A copy from before is kept in Settings, under Saved copies.</p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn alt" style={{ margin: 0 }} onClick={() => go('settings')}>See saved copies</button>
+              <button className="btn alt" style={{ margin: 0 }} onClick={() => update((s) => ({ ...s, settings: { ...s.settings, lastUpgrade: null } }))}>Got it</button>
+            </div>
+          </div>
+        )}
         <div className="card"><b>Cash balance: {cash < 0 ? '−' : ''}{formatInr(Math.abs(cash))}</b><p className="sub">{cash > 0 && lastCash && lastCash <= addDays(today, -30) ? 'What did this cash buy? Add spending or an adjustment.' : 'Add cash spending or an adjustment with Add entry.'}</p><button className="btn alt" onClick={() => go('add')}>Add entry</button></div>
         <button className="alert off" onClick={() => go('bills')}><span className="m"><b>{state.bills.some((b) => b.status === 'pending-confirm') ? 'Confirm a bill sender' : 'Bills'}</b><span>Review due dates and payment reminders</span></span><Icon name="next" /></button>
         {attention > 0 && (
