@@ -4,6 +4,7 @@ import { ActivityScreen, AddScreen, BulkScreen, HomeScreen, OnboardScreen, Quick
 import { SmsSetupScreen, SmsStoredScreen, TriageScreen } from './ui/smsScreens'
 import { PayeeScreen } from './ui/payeeScreen'
 import { BillsScreen } from './ui/billsScreen'
+import { PeopleScreen, PersonScreen } from './ui/peopleScreens'
 import { AddDebtScreen, AddSubScreen, CalendarScreen, DebtScreen, DebtsScreen, InsightsScreen, SubReviewScreen, SubScreen, SubsScreen } from './ui/trackScreens'
 
 const SCREENS: Record<Screen, () => React.JSX.Element | null> = {
@@ -11,7 +12,7 @@ const SCREENS: Record<Screen, () => React.JSX.Element | null> = {
   subs: SubsScreen, sub: SubScreen, addSub: AddSubScreen, subReview: SubReviewScreen, debts: DebtsScreen, debt: DebtScreen, addDebt: AddDebtScreen,
   insights: InsightsScreen, calendar: CalendarScreen, settings: SettingsScreen, export: ExportScreen, import: ImportScreen,
   smsSetup: SmsSetupScreen, triage: TriageScreen, smsStored: SmsStoredScreen,
-  payee: PayeeScreen, bills: BillsScreen,
+  payee: PayeeScreen, bills: BillsScreen, people: PeopleScreen, person: PersonScreen,
 }
 
 function Current() {
