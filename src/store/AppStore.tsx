@@ -8,10 +8,11 @@ import { clearOldExports } from '../native/files'
 import { onReminderOpened, syncReminders } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { localDb } from './localDb'
-import { loadState, Writer, type Db } from './persist'
+import { loadState, snapshotRows, Writer, type Db, type SnapshotInfo, type Snapshots, type UpgradeReport } from './persist'
 import { latestOnly } from './singleFlight'
 import { scanInbox } from './smsScan'
 import { openSqliteDb } from './sqliteDb'
+import { SavedCopiesList } from '../ui/savedCopies'
 
 const FOREGROUND_SCAN_MS = 30_000
 
@@ -29,6 +30,14 @@ interface Store {
   tab(screen: Screen): void
   toast(message: string): void
   scan(): Promise<void>
+  copies: SavedCopies
+}
+
+/** The copies kept before an update or a Replace. A restore reloads the app on success. */
+export interface SavedCopies {
+  list(): Promise<SnapshotInfo[]>
+  keepBeforeReplace(): Promise<void>
+  restore(id: string): Promise<void>
 }
 
 const Context = createContext<Store | null>(null)
@@ -47,6 +56,7 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
   const [saveError, setSaveError] = useState<string | null>(null)
   const stateRef = useRef<AppState | null>(null)
   const writer = useRef<Writer | null>(null)
+  const dbRef = useRef<(Db & Snapshots) | null>(null)
   const stackRef = useRef(stack)
   stackRef.current = stack
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -98,10 +108,14 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
   useEffect(() => {
     let active = true
     const start = async () => {
-      const db: Db = Capacitor.isNativePlatform() ? await openSqliteDb() : localDb
-      const loaded = await loadState(db, undefined, (cause) => setSaveError(messageOf(cause)))
+      const db = Capacitor.isNativePlatform() ? await openSqliteDb() : localDb
+      dbRef.current = db
+      let report: UpgradeReport | null = null
+      const migrated = await loadState(db, undefined, (cause) => setSaveError(messageOf(cause)), { snapshots: db, now: Date.now, onUpgraded: (r) => { report = r } })
       if (!active) return
       writer.current = new Writer(db, (cause) => setSaveError(messageOf(cause)))
+      const loaded = report ? { ...migrated, settings: { ...migrated.settings, lastUpgrade: report } } : migrated
+      writer.current.save(migrated, loaded)
       stateRef.current = loaded
       setState(loaded)
       void clearOldExports().catch((cause: unknown) => toast('Could not clear old exports: ' + messageOf(cause)))
@@ -147,10 +161,39 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
     return () => clearInterval(timer)
   }, [scan, toast])
 
+  const copies = useMemo<SavedCopies>(() => {
+    const db = () => {
+      if (!dbRef.current) throw new Error('Your data is not open yet.')
+      return dbRef.current
+    }
+    return {
+      list: async () => db().listSnapshots(),
+      async keepBeforeReplace() {
+        const current = stateRef.current
+        if (!current) throw new Error('Your data is not open yet.')
+        await writer.current?.flush()
+        await db().takeSnapshot(snapshotRows(current), 'replace', Date.now())
+      },
+      async restore(id) {
+        const current = writer.current
+        await current?.flush()
+        // Nothing may write the old state over the restored rows before the reload.
+        writer.current = null
+        try {
+          await db().restoreSnapshot(id)
+        } catch (cause) {
+          writer.current = current
+          throw cause
+        }
+        window.location.reload()
+      },
+    }
+  }, [])
+
   const route = stack.at(-1) ?? { screen: 'home' as const }
   const store = useMemo(
-    () => (state ? { state, route, update, go, back, tab, toast, scan } : null),
-    [state, route, update, go, back, tab, toast, scan],
+    () => (state ? { state, route, update, go, back, tab, toast, scan, copies } : null),
+    [state, route, update, go, back, tab, toast, scan, copies],
   )
 
   if (fatal) {
@@ -159,6 +202,7 @@ export function AppStoreProvider({ children, render }: { children: ReactNode; re
         <h1>Kaasu could not open your data</h1>
         <p>Nothing was changed. Restart the app. If this keeps happening, do not reinstall yet, because that would erase your data.</p>
         <pre>{fatal}</pre>
+        <SavedCopiesList copies={copies} />
       </main>
     )
   }

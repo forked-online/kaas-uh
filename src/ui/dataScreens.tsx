@@ -9,13 +9,14 @@ import { askNotificationPermission } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { useStore } from '../store/AppStore'
 import { BlockedSmsCard, Header, Segment, Tile } from './parts'
+import { SavedCopiesList } from './savedCopies'
 import type { Direction } from '../domain/types'
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 const SHOWN_CHECKS = 10
 
 export function SettingsScreen() {
-  const { state, update, go, toast, scan } = useStore()
+  const { state, update, go, toast, scan, copies } = useStore()
   const [blocked, setBlocked] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<Direction>('out')
@@ -135,6 +136,10 @@ export function SettingsScreen() {
           <button className="btn alt" style={{ margin: 0 }} onClick={() => go('import')}>Import</button>
         </div>
       </div>
+
+      <div className="sec"><h3>Saved copies on this phone</h3></div>
+      <p className="sub">Kept before an update changes your data and before Replace everything. Only the newest 3 stay. They are on this phone too, so they don't replace a backup.</p>
+      <SavedCopiesList copies={copies} />
     </div>
   )
 }
@@ -188,7 +193,7 @@ export function ExportScreen() {
 }
 
 export function ImportScreen() {
-  const { state, update, tab } = useStore()
+  const { state, update, tab, toast, copies } = useStore()
   const fileInput = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
   const [fileName, setFileName] = useState('')
@@ -197,6 +202,19 @@ export function ImportScreen() {
   const [busy, setBusy] = useState(false)
   const [opened, setOpened] = useState<{ created: string; data: BackupData; plan: MergePlan } | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [useBackup, setUseBackup] = useState<string[]>([])
+  const [replacing, setReplacing] = useState(false)
+  const replace = async (data: BackupData) => {
+    setReplacing(true)
+    try {
+      await copies.keepBeforeReplace()
+    } catch (cause) {
+      setReplacing(false)
+      return toast('Nothing was replaced, because a copy of this phone could not be kept: ' + errorText(cause))
+    }
+    if (update((s) => applyReplace(s, data), 'Replaced with the backup. A copy from before is in Settings.')) tab('home')
+    else setReplacing(false)
+  }
 
   const pick = async (file: File | undefined) => {
     if (!file) return
@@ -233,19 +251,44 @@ export function ImportScreen() {
         <Header title="Check this backup" />
         <p className="sub">Created {formatDate(created)}. Nothing has changed yet.</p>
         <div className="panel">{rows.map(([label, inFile, fresh]) => <div key={label} className="row"><span className="m t">{label}</span><span className="sub tnum">{inFile} in file, {fresh} new</span></div>)}</div>
-        {plan.conflicts > 0 && <div className="hint"><b>{plan.conflicts} {plan.conflicts === 1 ? 'record differs' : 'records differ'} from this phone.</b> Merging keeps the phone's version of those.</div>}
+        {plan.conflicts > 0 && <div className="hint"><b>{plan.conflicts} {plan.conflicts === 1 ? 'record differs' : 'records differ'} from this phone.</b> Merging keeps the phone's version unless you choose the backup's below.</div>}
+        {plan.differences.length > 0 && (
+          <>
+            <div className="sec"><h3>Differs from this phone</h3></div>
+            <div className="panel">
+              {plan.differences.map((x) => (
+                <label key={x.key} className="row" style={{ alignItems: 'flex-start' }}>
+                  <span className="m">
+                    <div className="s">Phone: {x.phone}</div>
+                    <div className="s">Backup: {x.backup}</div>
+                  </span>
+                  <input type="checkbox" aria-label="Use the backup's version" checked={useBackup.includes(x.key)} onChange={(e) => setUseBackup((keys) => (e.target.checked ? [...keys, x.key] : keys.filter((k) => k !== x.key)))} />
+                </label>
+              ))}
+            </div>
+            <p className="sub">Tick a record to use the backup's version of it. {plan.conflicts - plan.skipped.length > plan.differences.length ? `Only the first ${plan.differences.length} are shown; the rest keep the phone's version.` : ''}</p>
+          </>
+        )}
+        {plan.skipped.length > 0 && (
+          <>
+            <div className="sec"><h3>Can't be added</h3></div>
+            <div className="panel">
+              {plan.skipped.map((x) => <div key={`${x.collection}/${x.id}`} className="row"><span className="m"><div className="t" style={{ fontWeight: 600 }}>{x.label}</div><div className="s">{x.reason}</div></span></div>)}
+            </div>
+          </>
+        )}
         <div className="card" style={{ marginTop: 12 }}>
           <b>Merge</b>
           <p className="sub" style={{ margin: '6px 0 10px' }}>Adds what is new. Nothing on this phone is removed.</p>
-          <button className="btn" style={{ margin: 0 }} onClick={() => { if (update((s) => applyMerge(s, mergePlan(s, data), data), 'Backup merged')) tab('home') }}>Merge into this phone</button>
+          <button className="btn" style={{ margin: 0 }} onClick={() => { if (update((s) => applyMerge(s, mergePlan(s, data), data, useBackup), 'Backup merged')) tab('home') }}>{useBackup.length ? `Merge, using the backup for ${useBackup.length}` : 'Merge into this phone'}</button>
         </div>
         <div className="card">
           <b>Replace</b>
           <p className="sub" style={{ margin: '6px 0 10px' }}>Deletes everything on this phone and uses the backup instead.</p>
           {confirming ? (
             <>
-              <div className="hint" style={{ margin: '0 0 10px' }}>{state.txns.length} entries on this phone will be deleted. Export first if you may need them.</div>
-              <button className="btn" style={{ margin: 0, background: 'var(--out)', color: '#32100a' }} onClick={() => { if (update((s) => applyReplace(s, data), 'Replaced with the backup')) tab('home') }}>Delete and replace</button>
+              <div className="hint" style={{ margin: '0 0 10px' }}>{state.txns.length} entries on this phone will be deleted. Kaasu keeps a copy from before in Settings, but export first if you may need them.</div>
+              <button className="btn" disabled={replacing} style={{ margin: 0, background: 'var(--out)', color: '#32100a' }} onClick={() => void replace(data)}>{replacing ? 'Keeping a copy' : 'Delete and replace'}</button>
             </>
           ) : <button className="btn alt" style={{ margin: 0 }} onClick={() => setConfirming(true)}>Replace everything</button>}
         </div>

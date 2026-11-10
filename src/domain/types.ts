@@ -119,6 +119,16 @@ export interface Settings {
   billDeclinedSenders: string[]
   /** The next "still using this?" review. Null asks once a payment has appeared. */
   subReviewAt: string | null
+  /** Set when an update migrated the data, until the user dismisses it. */
+  lastUpgrade: UpgradeReport | null
+}
+
+/** Counts only, so it never holds anything a message said. Collection names are known ones, or 'other'. */
+export interface UpgradeReport {
+  from: number
+  to: number
+  at: number
+  changed: Record<string, number>
 }
 
 /** Counts only, so it can never hold skipped text or anything about senders that aren't approved. */

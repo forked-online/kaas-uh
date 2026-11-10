@@ -208,31 +208,75 @@ function validate(o: Record<string, unknown>): BackupData {
   ]) as unknown as BackupData
 }
 
+export const MAX_SHOWN_DIFFERENCES = 200
+
+/** A record both sides have, saying different things. `key` is what applyMerge takes to use the backup's version. */
+export interface Difference {
+  key: string
+  collection: BackupListName
+  id: string
+  phone: string
+  backup: string
+}
+/** A backup record the merge leaves out, because adding it would break the data. */
+export interface Skipped {
+  collection: BackupListName
+  id: string
+  label: string
+  reason: string
+}
+
 export type MergePlan = Pick<AppState, BackupListName> & {
   relinked: string[]
+  /** Every difference and skipped record, including those past the shown lists' caps. */
   conflicts: number
+  differences: Difference[]
+  skipped: Skipped[]
 }
+
+const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`
+const LABELS: { [K in BackupListName]: (x: AppState[K][number]) => string } = {
+  txns: (t) => [t.date, `${t.type === 'in' ? '+' : '−'}${rupees(t.amount)}`, t.payee, t.note].filter(Boolean).join(' · '),
+  subs: (x) => `${x.name} · ${rupees(x.amount)} ${x.cycle} · next ${x.next}${x.active ? '' : ' · stopped'}`,
+  subDismissals: (x) => `${x.name} · ${rupees(x.amount)} ${x.cycle}`,
+  debts: (x) => [x.person, x.note, `${x.events.length} events`, `ask ${x.nextAsk}`].filter(Boolean).join(' · '),
+  messages: (m) => `${m.from} · ${rupees(m.amount)} · ${m.status}`,
+  categories: (c) => `${c.name} · ${c.kind === 'in' ? 'money in' : 'money out'}${c.budget ? ` · budget ${rupees(c.budget)}` : ''}`,
+  payeeAliases: (a) => `${a.alias} → ${a.name}`,
+  bills: (b) => `${b.sender} · ${rupees(b.amount)}${b.dueDate ? ` · due ${b.dueDate}` : ''} · ${b.status}`,
+}
+const labelOf = <K extends BackupListName>(collection: K, x: AppState[K][number]) => (LABELS[collection] as (x: AppState[K][number]) => string)(x).slice(0, 300)
 
 export function mergePlan(s: AppState, d: BackupData): MergePlan {
   let conflicts = 0
-  const fresh = <T extends { id: string }>(mine: T[], theirs: T[]) => {
-    const byId = new Map(mine.map((x) => [x.id, x]))
-    return theirs.filter((x) => {
+  const differences: Difference[] = []
+  const skipped: Skipped[] = []
+  const skip = <K extends BackupListName>(collection: K, x: AppState[K][number], reason: string) => {
+    conflicts++
+    if (skipped.length < MAX_SHOWN_DIFFERENCES) skipped.push({ collection, id: x.id, label: labelOf(collection, x), reason })
+  }
+  const fresh = <K extends BackupListName>(collection: K, mine: AppState[K], theirs: AppState[K]): AppState[K] => {
+    const byId = new Map<string, AppState[K][number]>(mine.map((x) => [x.id, x]))
+    return (theirs as AppState[K][number][]).filter((x) => {
       const local = byId.get(x.id)
-      if (local && JSON.stringify(local) !== JSON.stringify(x)) conflicts++
+      if (local && JSON.stringify(local) !== JSON.stringify(x)) {
+        conflicts++
+        if (differences.length < MAX_SHOWN_DIFFERENCES) differences.push({ key: `${collection}/${x.id}`, collection, id: x.id, phone: labelOf(collection, local), backup: labelOf(collection, x) })
+      }
       return !local
-    })
+    }) as AppState[K]
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
-  const added = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals').map((name) => [name, fresh<{ id: string }>(s[name], d[name])]),
+  const added: Record<string, { id: string }[]> = Object.fromEntries(
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals').map((name) => [name, fresh(name, s[name], d[name])]),
   )
   const bills: AppState['bills'] = []
   let openCount = s.bills.filter((b) => b.status === 'active' || b.status === 'pending-confirm').length
-  for (const b of fresh(s.bills, d.bills)) {
+  for (const b of fresh('bills', s.bills, d.bills)) {
     const open = b.status === 'active' || b.status === 'pending-confirm'
-    if (s.bills.length + bills.length >= MAX_BILLS || (open && openCount >= MAX_OPEN_BILLS) || [...s.bills, ...bills].some((existing) => sameBill(existing, b))) {
-      conflicts++
+    const reason = s.bills.length + bills.length >= MAX_BILLS ? 'Too many bills' : open && openCount >= MAX_OPEN_BILLS ? 'Too many open bills' : [...s.bills, ...bills].some((existing) => sameBill(existing, b)) ? 'This phone already has this bill' : null
+    if (reason) {
+      skip('bills', b, reason)
       continue
     }
     bills.push(b)
@@ -241,15 +285,16 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   added.bills = bills
   const parents = new Map(s.payeeAliases.map((a) => [a.alias, a.name]))
   const aliases: PayeeAlias[] = []
-  for (const a of fresh(s.payeeAliases, d.payeeAliases)) {
+  for (const a of fresh('payeeAliases', s.payeeAliases, d.payeeAliases)) {
     let current: string | undefined = a.name
     const seen = new Set<string>()
     while (current !== undefined && current !== a.alias && !seen.has(current)) {
       seen.add(current)
       current = parents.get(current)
     }
-    if (parents.size >= MAX_PAYEE_ALIASES || parents.has(a.alias) || current !== undefined) {
-      conflicts++
+    const reason = parents.size >= MAX_PAYEE_ALIASES ? 'Too many payee names' : parents.has(a.alias) ? 'That name already belongs to another payee' : current !== undefined ? 'It would make the payee names loop' : null
+    if (reason) {
+      skip('payeeAliases', a, reason)
       continue
     }
     parents.set(a.alias, a.name)
@@ -259,9 +304,10 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   // One dismissal per payee, and never more than validate accepts, so the merged state stays backupable.
   const dismissalKeys = new Set(s.subDismissals.map((x) => x.key))
   const dismissals: AppState['subDismissals'] = []
-  for (const item of fresh(s.subDismissals, d.subDismissals)) {
-    if (dismissalKeys.has(item.key) || s.subDismissals.length + dismissals.length >= MAX_DISMISSALS) {
-      conflicts++
+  for (const item of fresh('subDismissals', s.subDismissals, d.subDismissals)) {
+    const reason = dismissalKeys.has(item.key) ? 'This phone already hides this suggestion' : s.subDismissals.length + dismissals.length >= MAX_DISMISSALS ? 'Too many hidden suggestions' : null
+    if (reason) {
+      skip('subDismissals', item, reason)
       continue
     }
     dismissalKeys.add(item.key)
@@ -282,11 +328,11 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   const taken = new Set(s.txns.flatMap((t) => (t.messageId ? [t.messageId] : [])))
   const localDebts = new Map(s.debts.map((x) => [x.id, x]))
   const relinked: Message[] = []
-  let txns = fresh(s.txns, d.txns).flatMap((t) => {
+  let txns = fresh('txns', s.txns, d.txns).flatMap((t) => {
     // The phone's version of a debt wins, so entries only the backup knows about would unbalance it.
     const debt = t.debtId ? localDebts.get(t.debtId) : undefined
     if (debt && !debt.events.some((e) => e.txnId === t.id)) {
-      conflicts++
+      skip('txns', t, `Belongs to ${debt.person}'s debt, which differs on this phone`)
       return []
     }
     const local = t.messageId ? localFor.get(t.messageId) : undefined
@@ -306,26 +352,40 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
       refunded.set(t.refundOf, total)
       return t
     }
-    conflicts++
+    skip('txns', t, 'Added without its refund link, which would refund more than was paid')
     const { refundOf: _refundOf, ...unlinked } = t
     return unlinked
   })
   checkCashBalance([...s.txns, ...txns])
   checkPayeeTotals([...s.txns, ...txns])
-  return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts } as unknown as MergePlan
+  return { ...added, txns, messages, relinked: relinked.map((m) => m.id), conflicts, differences, skipped } as unknown as MergePlan
 }
 
-export const applyMerge = (s: AppState, p: MergePlan, d: BackupData): AppState => {
+/**
+ * The phone wins every difference, except the keys in `useBackup`, which take the backup's version in place.
+ * Those choices are checked like a backup, so one that breaks a link or a balance throws and changes nothing.
+ */
+export const applyMerge = (s: AppState, p: MergePlan, d: BackupData, useBackup: readonly string[] = []): AppState => {
+  const chosen = new Set(p.differences.map((x) => x.key).filter((key) => useBackup.includes(key)))
   const hasNew = BACKUP_LIST_NAMES.some((name) => p[name].length > 0)
   const hasNewMeta = BACKUP_META_NAMES.some((name) => Object.keys(d[name]).some((k) => !Object.hasOwn(s[name], k)))
-  if (!hasNew && !hasNewMeta) return s
-  return {
+  if (!hasNew && !hasNewMeta && chosen.size === 0) return s
+  const theirs = (name: BackupListName, x: { id: string }) => (chosen.has(`${name}/${x.id}`) ? (d[name] as { id: string }[]).find((y) => y.id === x.id) ?? x : x)
+  const merged: AppState = {
     ...s,
-    ...Object.fromEntries(BACKUP_LIST_NAMES.map((name) => [name, [...s[name], ...p[name]]])),
+    ...Object.fromEntries(BACKUP_LIST_NAMES.map((name) => [name, [...(s[name] as { id: string }[]).map((x) => theirs(name, x)), ...p[name]]])),
     // The phone wins on any key both sides have.
     ...Object.fromEntries(BACKUP_META_NAMES.map((name) => [name, { ...d[name], ...s[name] }])),
-    messages: [...s.messages.map((m) => (p.relinked.includes(m.id) ? { ...m, status: 'logged' as const } : m)), ...p.messages],
   }
+  merged.messages = [...merged.messages.slice(0, s.messages.length).map((m) => (p.relinked.includes(m.id) ? { ...m, status: 'logged' as const } : m)), ...p.messages]
+  if (chosen.size > 0) {
+    try {
+      validate(Object.fromEntries([...BACKUP_LIST_NAMES, ...BACKUP_META_NAMES].map((name) => [name, merged[name]])))
+    } catch (cause) {
+      throw new Error(`Using the backup's version of those records would break your data, so nothing was merged. ${cause instanceof Error ? cause.message : ''}`.trim())
+    }
+  }
+  return merged
 }
 
 /**

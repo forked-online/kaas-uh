@@ -66,7 +66,7 @@ const VERSION_ID = 'schemaVersion'
 export const versionRow = (version: number): Row => ({ collection: 'meta', id: VERSION_ID, json: String(version) })
 const isVersionRow = (r: Row) => r.collection === 'meta' && r.id === VERSION_ID
 
-function storedVersion(rows: Row[]): number {
+export function storedVersion(rows: Row[]): number {
   const row = rows.find(isVersionRow)
   if (!row) return 1
   if (!/^[1-9]\d{0,8}$/.test(row.json)) throw new Error('The stored schema version is damaged.')
