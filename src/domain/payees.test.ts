@@ -131,7 +131,7 @@ describe('payee history', () => {
     ['limit', Array.from({ length: 500 }, (_, i) => ({ id: `id${i}`, name: 'A', alias: `alias${i}` })), { id: 'remote', name: 'A', alias: 'extra' }],
   ])('skips a conflicting %s alias but imports other data', (_kind, localAliases, incomingAlias) => {
     const local = { ...emptyState(), payeeAliases: localAliases }
-    const imported = { ...emptyState(), payeeAliases: [incomingAlias], debts: [{ id: 'debt', person: 'Invented Person', match: 'invented', note: '', nextAsk: '2026-01-01', events: [] }], txns: [{ id: 'entry', type: 'out' as const, amount: 100, categoryId: 'food', payee: 'A', note: '', date: '2026-01-01', source: 'manual' as const }] }
+    const imported = { ...emptyState(), payeeAliases: [incomingAlias], debts: [{ id: 'debt', person: 'Invented Person', personId: null, match: 'invented', note: '', nextAsk: '2026-01-01', events: [] }], txns: [{ id: 'entry', type: 'out' as const, amount: 100, categoryId: 'food', payee: 'A', note: '', date: '2026-01-01', source: 'manual' as const }] }
     const plan = mergePlan(local, imported)
     expect(plan.conflicts).toBe(1)
     const merged = applyMerge(local, plan, imported)

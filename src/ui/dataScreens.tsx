@@ -244,7 +244,7 @@ export function ImportScreen() {
     const { plan, data, created } = opened
     const rows: [string, number, number][] = [
       ['Entries', data.txns.length, plan.txns.length], ['Messages', data.messages.length, plan.messages.length],
-      ['Subscriptions', data.subs.length, plan.subs.length], ['Debts', data.debts.length, plan.debts.length],
+      ['Subscriptions', data.subs.length, plan.subs.length], ['Debts', data.debts.length, plan.debts.length], ['People', data.people.length, plan.people.length],
     ]
     return (
       <div className="scroll">

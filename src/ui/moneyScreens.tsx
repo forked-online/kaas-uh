@@ -10,11 +10,13 @@ import { formatInr, parseRupees } from '../domain/money'
 import { prettyPayee } from '../domain/parser'
 import { MAX_QUICK_ADD, parseQuickAdd, type QuickAddResult } from '../domain/quickAdd'
 import { subscriptionWatch } from '../domain/subscriptions'
+import { mergeSuggestions } from '../domain/people'
 import type { Decision, Direction, Message } from '../domain/types'
 import { askNotificationPermission } from '../native/reminders'
 import { SmsInbox } from '../native/smsInbox'
 import { useStore } from '../store/AppStore'
 import { BlockedSmsCard, CategoryGrid, DebtRow, Fab, Header, Icon, Segment, stateTxnsByDate, SubRow, Tabs, TxnRow } from './parts'
+import { PersonPicker, type Picked } from './peopleScreens'
 
 const SMALL_PAYMENT = 10000
 const DOUBLE_TAP_MS = 350
@@ -60,6 +62,7 @@ export function HomeScreen() {
   const month = monthOf(today)
   const upgrade = state.settings.lastUpgrade
   const upgradedCount = upgrade && typeof upgrade.changed === 'object' ? Object.values(upgrade.changed).reduce((a, n) => a + (Number.isSafeInteger(n) ? n : 0), 0) : 0
+  const duplicates = upgrade ? mergeSuggestions(state).length : 0
   const { income, spent, unlogged } = monthTotals(state, month)
   const left = income - spent - unlogged
   const base = Math.max(income, spent + unlogged, 1)
@@ -94,6 +97,7 @@ export function HomeScreen() {
           <div className="card" role="status">
             <b>Kaasu updated your data</b>
             <p className="sub">This version changed how it stores data ({upgrade.from} to {upgrade.to}), and updated {upgradedCount} {upgradedCount === 1 ? 'record' : 'records'}. A copy from before is kept in Settings, under Saved copies.</p>
+            {duplicates > 0 && <button className="alert off" onClick={() => go('people')}><span className="m"><b>{duplicates} possible {duplicates === 1 ? 'duplicate' : 'duplicates'} to review</b><span>Names that may be the same person, in People</span></span><Icon name="next" /></button>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn alt" style={{ margin: 0 }} onClick={() => go('settings')}>See saved copies</button>
               <button className="btn alt" style={{ margin: 0 }} onClick={() => update((s) => ({ ...s, settings: { ...s.settings, lastUpgrade: null } }))}>Got it</button>
@@ -175,7 +179,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
   const [refundPurchaseId, setRefundPurchaseId] = useState<string | null>(null)
   const [billId, setBillId] = useState<string | null>(null)
   const [debtId, setDebtId] = useState<string | null>('debtId' in suggestion ? suggestion.debtId : null)
-  const [person, setPerson] = useState('')
+  const [person, setPerson] = useState<Picked>({ personId: null, name: '' })
   const [askOn, setAskOn] = useState(addDays(localDate(), 14))
   const subscription = state.subs.find((x) => 'subscriptionId' in suggestion && x.id === suggestion.subscriptionId)
   const picked = state.debts.find((d) => d.id === debtId)
@@ -192,8 +196,8 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
     if (purpose === 'expense' || purpose === 'income') return categoryId ? { kind: purpose, categoryId, note, remember } : null
     if (purpose === 'subscription') return subscription ? { kind: 'subscription', subscriptionId: subscription.id, note } : null
     if (purpose === 'repaid') return debtId ? { kind: 'repaid', debtId, note } : null
-    if (!askOn || (!debtId && !person.trim())) return null
-    return { kind: 'lent', debtId, person, askOn, note }
+    if (!askOn || (!debtId && !person.personId && !person.name.trim())) return null
+    return { kind: 'lent', debtId, person: person.name, personId: person.personId, askOn, note }
   }
   const ready = decision()
   // The next card appears under the finger, so a double tap must not log it too.
@@ -245,7 +249,7 @@ function ReviewCard({ message: m, position, total, onLater }: { message: Message
               <button className={`chip ${debtId === null ? 'on' : ''}`} onClick={() => setDebtId(null)}>New person</button>
               {debts.map((d) => <button key={d.id} className={`chip ${debtId === d.id ? 'on' : ''}`} onClick={() => setDebtId(d.id)}>{d.person}</button>)}
             </div>
-            {debtId === null && <><label className="f" htmlFor="person">Name</label><input className="i" id="person" value={person} placeholder={name} onChange={(e) => setPerson(e.target.value)} /></>}
+            {debtId === null && <><label className="f" htmlFor="person">Name</label><PersonPicker value={person} onChange={setPerson} placeholder={name} /></>}
             <label className="f" htmlFor="askOn">Remind me to ask on</label>
             <input className="i" id="askOn" type="date" value={askOn} onChange={(e) => setAskOn(e.target.value)} />
           </>

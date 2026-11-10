@@ -61,6 +61,8 @@ Nothing open. The "no control over SMS reading" report is fixed in code by PR 2,
 - A damaged stored row stops the app on the fatal screen, with no way to skip that row. This protects the data from being overwritten, but recovery needs a developer.
 - Backups exclude settings, as they did in V1. They describe the phone, and restoring them could turn SMS reading back on without consent.
 
+- **People (PR 1, schema 7) decisions.** A debt with a blank or non-text name gets a person called "Someone". Names over 80 characters are cut to 80 for the person only; the debt's own text is untouched, so two names that differ only after 80 characters share a person. Past 500 distinct names the migration leaves the rest of the debts with `personId: null` rather than failing, and the screens fall back to the debt's own name. A backup debt whose person was left out by the 500 cap is merged without its link and listed as skipped, like an unlinked refund. Typing a name that matches an archived person brings that person back instead of creating a second one. A rename updates the person and their debts' `person` text; past entries keep the payee they were logged with ("Lent to <old name>"). Backups accept a debt with no `personId` field, matching `refundOf` and `cashKind`, so test-injected migration lists still validate. Merge suggestions can't be dismissed: a pair that is truly two people stays listed until one is renamed. Evidence: `src/domain/schema.ts` `linkDebtsToPeople`, `src/domain/people.ts`, `src/domain/backup.ts`.
+
 ## Keys
 
 The release keystore and its password are in `~/.kaasu/`, outside the repo. Losing them means future updates cannot install over the app without uninstalling it, which erases its data unless a backup is restored.

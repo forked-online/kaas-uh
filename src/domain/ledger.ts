@@ -2,6 +2,7 @@ import { addCycle, dayOf, diffDays, localDate, monthOf } from './dates'
 import { cashWithdrawal, parseSms, prettyPayee } from './parser'
 import { isPersonalNumber } from './senders'
 import { ingestBill } from './bills'
+import { linkPerson } from './people'
 import type {
   AppState, Category, Cycle, Debt, Decision, Direction, InboxMessage, Message, Subscription, Suggestion, Txn,
 } from './types'
@@ -24,7 +25,7 @@ const DEFAULT_CATEGORIES: Category[] = [
 const CUSTOM_COLORS = ['#7fb3ff', '#d6a4ff', '#ffb3c7', '#9fe870', '#ffd27f', '#7fe0e0']
 
 export const emptyState = (): AppState => ({
-  txns: [], subs: [], subDismissals: [], debts: [], messages: [], payeeAliases: [], bills: [],
+  txns: [], subs: [], subDismissals: [], debts: [], people: [], messages: [], payeeAliases: [], bills: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   rules: {},
   settings: {
@@ -169,15 +170,18 @@ export function logMessage(s: AppState, messageId: string, d: Decision): AppStat
     }
     case 'lent': {
       const existing = d.debtId ? must(s.debts.find((x) => x.id === d.debtId), 'This debt') : undefined
-      const person = existing?.person ?? d.person.trim()
-      if (!person) throw new Error('Enter who you lent this to')
+      if (!existing && !d.personId && !d.person.trim()) throw new Error('Enter who you lent this to')
+      // A debt left unlinked by the schema 7 limit stays unlinked, as it was.
+      const link = existing ? null : linkPerson(done, d.person, d.personId)
+      const linked = link?.state ?? done
+      const person = existing?.person ?? link?.person.name ?? ''
       const debtId = existing?.id ?? newId()
       const txn = makeTxn({ ...base, type: 'out', categoryId: 'lent', payee: `Lent to ${person}`, note: d.note, debtId })
       const event = { kind: 'lent' as const, date, amount: m.amount, txnId: txn.id }
       const debts = existing
         ? replaceById(s.debts, { ...existing, nextAsk: d.askOn || existing.nextAsk, events: [...existing.events, event] })
-        : [...s.debts, { id: debtId, person, match: name, note: d.note, nextAsk: d.askOn, events: [event] }]
-      return { ...done, debts, txns: [...s.txns, txn] }
+        : [...s.debts, { id: debtId, person, personId: link?.person.id ?? null, match: name, note: d.note, nextAsk: d.askOn, events: [event] }]
+      return { ...linked, debts, txns: [...s.txns, txn] }
     }
     case 'repaid': {
       const debt = must(s.debts.find((x) => x.id === d.debtId), 'This debt')
@@ -304,14 +308,15 @@ export const debtLeft = (d: Debt) => debtLent(d) - d.events.reduce((sum, e) => s
 export const openDebts = (s: AppState) => s.debts.filter((d) => debtLeft(d) > 0).sort((a, b) => a.nextAsk.localeCompare(b.nextAsk))
 export const settledDebts = (s: AppState) => s.debts.filter((d) => debtLeft(d) <= 0)
 
-export function addDebt(s: AppState, x: { person: string; amount: number; note: string; date: string; askOn: string }): AppState {
-  const person = x.person.trim()
-  if (!person) throw new Error('Enter who owes you')
+export function addDebt(s: AppState, x: { person: string; personId?: string | null; amount: number; note: string; date: string; askOn: string }): AppState {
+  if (!x.personId && !x.person.trim()) throw new Error('Enter who owes you')
   assertAmount(x.amount)
+  const { state, person: linked } = linkPerson(s, x.person, x.personId)
+  const person = linked.name
   const id = newId()
   const txn = makeTxn({ type: 'out', amount: x.amount, categoryId: 'lent', payee: `Lent to ${person}`, note: x.note, date: x.date, source: 'manual', debtId: id })
-  const debt: Debt = { id, person, match: person.split(/\s+/)[0] ?? person, note: x.note, nextAsk: x.askOn, events: [{ kind: 'lent', date: x.date, amount: x.amount, txnId: txn.id }] }
-  return { ...s, debts: [...s.debts, debt], txns: [...s.txns, txn] }
+  const debt: Debt = { id, person, personId: linked.id, match: person.split(/\s+/)[0] ?? person, note: x.note, nextAsk: x.askOn, events: [{ kind: 'lent', date: x.date, amount: x.amount, txnId: txn.id }] }
+  return { ...state, debts: [...s.debts, debt], txns: [...s.txns, txn] }
 }
 const patchDebt = (s: AppState, id: string, patch: (d: Debt) => Debt): AppState => ({
   ...s, debts: replaceById(s.debts, patch(must(s.debts.find((d) => d.id === id), 'This debt'))),

@@ -15,6 +15,7 @@ import type { Cycle } from '../domain/types'
 import { shareText } from '../native/files'
 import { useStore } from '../store/AppStore'
 import { Missing } from './moneyScreens'
+import { PersonPicker, type Picked } from './peopleScreens'
 import { CategoryGrid, DebtRow, Header, Icon, initials, Segment, SubRow, subscriptionLabel, Tabs, TxnRow } from './parts'
 
 export function SubsScreen() {
@@ -204,7 +205,7 @@ export function DebtsScreen() {
   return (
     <>
       <div className="scroll navpad">
-        <Header title="Debts" backButton={false} right={<button className="btn mini" onClick={() => go('addDebt')}>Add</button>} />
+        <Header title="Debts" backButton={false} right={<div style={{ display: 'flex', gap: 8 }}><button className="btn mini" onClick={() => go('people')}>People</button><button className="btn mini" onClick={() => go('addDebt')}>Add</button></div>} />
         <div className="hero">
           <div className="lbl">Friends owe you</div>
           <div className="big" style={{ marginBottom: 4 }}>{formatInr(open.reduce((a, d) => a + debtLeft(d), 0))}</div>
@@ -230,7 +231,7 @@ export function DebtsScreen() {
 }
 
 export function DebtScreen() {
-  const { state, route, update, back, toast } = useStore()
+  const { state, route, update, back, toast, go } = useStore()
   const [pick, setPick] = useState('')
   const [repay, setRepay] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -251,6 +252,7 @@ export function DebtScreen() {
   return (
     <div className="scroll">
       <Header title={debt.person} />
+      {debt.personId && state.people.some((p) => p.id === debt.personId) && <button className="btn alt mini" style={{ marginBottom: 8 }} onClick={() => go('person', debt.personId ?? undefined)}>All of {debt.person}'s debts</button>}
       <div className="bigamt" style={{ marginTop: 0 }}>{formatInr(left)}</div>
       <p className="sub" style={{ margin: 0 }}>left of {formatInr(total)}{debt.note ? ` for ${debt.note}` : ''}</p>
       <div className="owed" role="img" aria-label="Repaid against remaining">
@@ -304,23 +306,23 @@ export function DebtScreen() {
 export function AddDebtScreen() {
   const { update, back, toast } = useStore()
   const today = localDate()
-  const [person, setPerson] = useState('')
+  const [person, setPerson] = useState<Picked>({ personId: null, name: '' })
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [date, setDate] = useState(today)
   const [askOn, setAskOn] = useState(addDays(today, 14))
   const save = () => {
     const paise = parseRupees(amount)
-    if (!person.trim()) return toast('Enter who owes you')
+    if (!person.personId && !person.name.trim()) return toast('Enter who owes you')
     if (paise === null) return toast('Enter a valid amount')
     if (!date || !askOn) return toast('Choose both dates')
-    if (update((s) => addDebt(s, { person, amount: paise, note, date, askOn }), 'Debt saved')) back()
+    if (update((s) => addDebt(s, { person: person.name, personId: person.personId, amount: paise, note, date, askOn }), 'Debt saved')) back()
   }
   return (
     <>
       <div className="scroll">
         <Header title="Add a debt" />
-        <label className="f" htmlFor="dperson">Who owes you?</label><input className="i" id="dperson" value={person} onChange={(e) => setPerson(e.target.value)} />
+        <label className="f" htmlFor="dperson">Who owes you?</label><PersonPicker id="dperson" value={person} onChange={setPerson} />
         <label className="f" htmlFor="damt">Amount</label><input className="i big tnum" id="damt" inputMode="decimal" value={amount} placeholder="₹0" onChange={(e) => setAmount(e.target.value)} />
         <label className="f" htmlFor="dnote">What for</label><input className="i" id="dnote" value={note} onChange={(e) => setNote(e.target.value)} />
         <label className="f" htmlFor="ddate">Date lent</label><input className="i" id="ddate" type="date" value={date} onChange={(e) => setDate(e.target.value)} />

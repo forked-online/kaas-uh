@@ -27,7 +27,7 @@ const payloadOf = (s: AppState) => ({ txns: s.txns, subs: s.subs, debts: s.debts
 const dismissal = (n: number): SubscriptionDismissal => ({ id: `dismiss-${n}`, key: `inventedpayee${n}`, name: `Invented Payee ${n}`, amount: 1000, cycle: 'Monthly', dismissedAt: TODAY })
 const backupOf = (s: AppState): BackupData => ({
   txns: s.txns, subs: s.subs, debts: s.debts, messages: s.messages, categories: s.categories,
-  payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, rules: s.rules,
+  payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people, rules: s.rules,
 })
 
 describe('backup', () => {
@@ -37,7 +37,7 @@ describe('backup', () => {
     expect(file).not.toMatch(/Arun|debited/)
     const opened = await openBackup(file, PW)
     expect(opened.created).toBe(TODAY)
-    expect(opened.data).toEqual({ ...payloadOf(s), payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals })
+    expect(opened.data).toEqual({ ...payloadOf(s), payeeAliases: s.payeeAliases, bills: s.bills, subDismissals: s.subDismissals, people: s.people })
   })
 
   it.each([
@@ -119,7 +119,7 @@ describe('restore', () => {
 
   it('adds a rule whose name matches an Object prototype key', () => {
     const s = emptyState()
-    const data = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], rules: { constructor: 'food' } as Record<string, string> }
+    const data = { txns: [], subs: [], debts: [], messages: [], categories: [], payeeAliases: [], bills: [], subDismissals: [], people: [], rules: { constructor: 'food' } as Record<string, string> }
     expect(Object.keys(applyMerge(s, mergePlan(s, data), data).rules)).toEqual(['constructor'])
   })
 

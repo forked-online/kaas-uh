@@ -3,11 +3,12 @@ import { MAX_BILLS, MAX_OPEN_BILLS, sameBill } from './bills'
 import { isValidCore } from './senders'
 import { MAX_PAYEE_ALIASES, validAliases } from './payees'
 import { MAX_DISMISSALS } from './subscriptions'
+import { isPersonName, isPhone, MAX_PEOPLE } from './people'
 import {
   BACKUP_LIST_NAMES, BACKUP_META_NAMES, COLLECTIONS, isRecord, listFromRows, metaFromRows, migrateRows, MIGRATIONS, schemaVersion, versionRow,
   type BackupListName, type BackupMetaName, type Migration, type Row,
 } from './schema'
-import type { AppState, Category, Debt, Message, PayeeAlias, Subscription, SubscriptionDismissal, Txn } from './types'
+import type { AppState, Category, Debt, Message, PayeeAlias, Person, Subscription, SubscriptionDismissal, Txn } from './types'
 
 export const MAX_BACKUP_BYTES = 50 * 1024 * 1024
 const KDF_ITERATIONS = 600_000
@@ -147,8 +148,9 @@ const validSubDismissal = (x: SubscriptionDismissal) =>
   isId(x.id) && /^[a-z0-9]{3,80}$/.test(x.key) && isText(x.name) && !!x.name.trim() && isAmount(x.amount) &&
   (x.cycle === 'Monthly' || x.cycle === 'Yearly') && isDate(x.dismissedAt)
 const validDebt = (d: Debt) =>
-  isId(d.id) && isText(d.person) && isText(d.match) && isText(d.note) && isDate(d.nextAsk) && Array.isArray(d.events) &&
+  isId(d.id) && isText(d.person) && (d.personId === null || isOptionalId(d.personId)) && isText(d.match) && isText(d.note) && isDate(d.nextAsk) && Array.isArray(d.events) &&
   d.events.every((e) => isDate(e.date) && isOptionalId(e.txnId) && (e.kind === 'asked' || ((e.kind === 'lent' || e.kind === 'repaid') && isAmount(e.amount))))
+const validPerson = (p: Person) => isId(p.id) && isPersonName(p.name) && (p.phone === null || isPhone(p.phone)) && (p.archivedAt === null || isDate(p.archivedAt))
 const validMessage = (m: Message) =>
   isId(m.id) && isText(m.nativeId, 64) && isText(m.from, 100) && isText(m.body, 5000) && Number.isSafeInteger(m.receivedAt) && m.receivedAt >= 0 &&
   ['pending', 'logged', 'ignored', 'duplicate'].includes(m.status) && isAmount(m.amount) && isDirection(m.type) &&
@@ -163,6 +165,7 @@ const VALIDATORS: { [K in BackupListName]: { what: string; valid: (x: AppState[K
   subs: { what: 'subscription', valid: validSub },
   subDismissals: { what: 'subscription suggestion', valid: validSubDismissal },
   debts: { what: 'debt', valid: validDebt },
+  people: { what: 'person', valid: validPerson },
   messages: { what: 'message', valid: validMessage },
   categories: { what: 'category', valid: validCategory },
 }
@@ -175,6 +178,7 @@ function validate(o: Record<string, unknown>): BackupData {
   const lists = o as unknown as BackupData
   if (lists.bills.length > MAX_BILLS) fail('too many bills')
   if (lists.subDismissals.length > MAX_DISMISSALS) fail('too many subscription suggestions')
+  if (lists.people.length > MAX_PEOPLE) fail('too many people')
   for (const name of BACKUP_LIST_NAMES) {
     const { what, valid } = VALIDATORS[name]
     const ids = new Set<string>()
@@ -184,6 +188,8 @@ function validate(o: Record<string, unknown>): BackupData {
     }
   }
   const debts = new Set(lists.debts.map((d) => d.id))
+  const people = new Set(lists.people.map((p) => p.id))
+  if (lists.debts.some((d) => typeof d.personId === 'string' && !people.has(d.personId))) fail('person link')
   checkAliases(lists.payeeAliases)
   if (lists.txns.some((t) => t.debtId !== undefined && !debts.has(t.debtId))) fail('debt link')
   const purchases = new Map(lists.txns.map((t) => [t.id, t]))
@@ -239,6 +245,7 @@ const LABELS: { [K in BackupListName]: (x: AppState[K][number]) => string } = {
   txns: (t) => [t.date, `${t.type === 'in' ? '+' : '−'}${rupees(t.amount)}`, t.payee, t.note].filter(Boolean).join(' · '),
   subs: (x) => `${x.name} · ${rupees(x.amount)} ${x.cycle} · next ${x.next}${x.active ? '' : ' · stopped'}`,
   subDismissals: (x) => `${x.name} · ${rupees(x.amount)} ${x.cycle}`,
+  people: (p) => [p.name, p.phone, p.archivedAt ? `archived ${p.archivedAt}` : ''].filter(Boolean).join(' · '),
   debts: (x) => [x.person, x.note, `${x.events.length} events`, `ask ${x.nextAsk}`].filter(Boolean).join(' · '),
   messages: (m) => `${m.from} · ${rupees(m.amount)} · ${m.status}`,
   categories: (c) => `${c.name} · ${c.kind === 'in' ? 'money in' : 'money out'}${c.budget ? ` · budget ${rupees(c.budget)}` : ''}`,
@@ -268,7 +275,7 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
   }
   // Entries and messages need their own rules below. Everything else only adds what's missing.
   const added: Record<string, { id: string }[]> = Object.fromEntries(
-    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals').map((name) => [name, fresh(name, s[name], d[name])]),
+    BACKUP_LIST_NAMES.filter((name) => name !== 'txns' && name !== 'messages' && name !== 'payeeAliases' && name !== 'bills' && name !== 'subDismissals' && name !== 'people').map((name) => [name, fresh(name, s[name], d[name])]),
   )
   const bills: AppState['bills'] = []
   let openCount = s.bills.filter((b) => b.status === 'active' || b.status === 'pending-confirm').length
@@ -314,6 +321,19 @@ export function mergePlan(s: AppState, d: BackupData): MergePlan {
     dismissals.push(item)
   }
   added.subDismissals = dismissals
+  // Never more people than validate accepts. A debt whose person was left out keeps its money, without the link.
+  const people: Person[] = []
+  for (const p of fresh('people', s.people, d.people)) {
+    if (s.people.length + people.length >= MAX_PEOPLE) skip('people', p, 'Too many people')
+    else people.push(p)
+  }
+  added.people = people
+  const knownPeople = new Set([...s.people, ...people].map((p) => p.id))
+  added.debts = (added.debts as Debt[]).map((x) => {
+    if (x.personId === null || x.personId === undefined || knownPeople.has(x.personId)) return x
+    skip('debts', x, 'Added without its person, who was left out')
+    return { ...x, personId: null }
+  })
   const ids = new Set(s.messages.map((m) => m.id))
   const byRef = new Map(s.messages.flatMap((m) => (m.ref ? [[m.ref, m] as const] : [])))
   const byContent = new Map(s.messages.map((m) => [`${m.receivedAt}:${m.body}`, m]))
